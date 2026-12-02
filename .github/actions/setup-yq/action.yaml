@@ -19,7 +19,7 @@ runs:
   using: composite
   steps:
     - name: Ensure yq
-      uses: naviteq/github-actions/.github/actions/ensure-tool@c8cf45553b4a07a89815063546659838165122cf
+      uses: naviteq/github-actions/.github/actions/ensure-tool@bce3c1ab21a8aec041c6db91235e977a1ec7e76f
       with:
         tool: yq
         version: ${{ inputs.version }}
