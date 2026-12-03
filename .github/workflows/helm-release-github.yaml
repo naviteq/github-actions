@@ -128,7 +128,7 @@ jobs:
 
       - name: Run OCI core
         id: core
-        uses: naviteq/github-actions/.github/actions/helm-release-oci@ad645855af6bb7d192cb3c14a3fe2f0dbf524750
+        uses: naviteq/github-actions/.github/actions/helm-release-oci@e7ab9a66bbb34c84fd5ea54e482d1e3e7f17f781
         with:
           chart_path: ${{ inputs.chart_path }}
           oci_registry: ${{ inputs.ghcr_registry }}
