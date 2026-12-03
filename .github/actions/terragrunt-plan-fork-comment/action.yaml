@@ -120,7 +120,7 @@ runs:
     - name: Render the comment and the Slack message
       id: result
       if: steps.find.outputs.pr != ''
-      uses: naviteq/github-actions/.github/actions/terragrunt-plan-result@959f10cf1274303fe4314cdb548fe0a913362f62
+      uses: naviteq/github-actions/.github/actions/terragrunt-plan-result@679913b4710ff0db07dbad6db18b216dbd178047
       with:
         report_in: ${{ runner.temp }}/terragrunt-plan-fork-report
         context_json: >-
