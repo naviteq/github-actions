@@ -49,7 +49,7 @@ jobs:
 
       # → see docs/security-scan.md § Gitleaks binary
       - name: Ensure Gitleaks
-        uses: naviteq/github-actions/.github/actions/ensure-tool@65078ddd19e3bee3fc8ac779a0bb34dae9fb226e
+        uses: naviteq/github-actions/.github/actions/ensure-tool@959f10cf1274303fe4314cdb548fe0a913362f62
         with:
           tool: gitleaks
           version: ${{ env.GITLEAKS_VERSION }}
