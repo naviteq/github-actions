@@ -28,6 +28,8 @@ SUBNET_CIDRS = re.compile(r"^\s*subnet_cidrs\s*=\s*\{\s*$", re.MULTILINE)
 SUBNET = re.compile(r'^\s*(?P<key>\w+)\s*=\s*"(?P<value>[^"]*)"')
 CIDRSUBNET = re.compile(r"^\$\{cidrsubnet\(local\.oci_oke_vcn_cidr,\s*(?P<newbits>\d+),\s*(?P<netnum>\d+)\)\}$")
 NO_PRIVATE_ENDPOINTS = {"private_dns": "false", "dns_listener_cidr": "", "load_balancer_cidr": ""}
+NO_GOOGLE = {"project_id": "", "gke_mode": "", "cluster_prevent_destroy": "", "public_endpoints": "",
+             "predestroy_pvc_cleanup": "", "predestroy_lb_cleanup": "", "state_bucket": ""}
 
 SOURCE_ITEM = re.compile(r'^(?P<indent> *)- +repoURL:')
 VALUES_REF = re.compile(r'^\s*ref: +values\s*$')
@@ -35,7 +37,7 @@ VALUES_REF = re.compile(r'^\s*ref: +values\s*$')
 TARGET_REVISION = re.compile(r'^(?P<lead>[ \t]*targetRevision: +)"(?P<value>[^"]*)"[ \t]*$')
 
 
-CLOUDS = ("oci", "aws", "ecs")
+CLOUDS = ("oci", "aws", "ecs", "google")
 
 
 def _flag(variables: dict, key: str, absent: bool) -> bool:
@@ -67,7 +69,8 @@ def facts(variables: dict, environment_path: str, cloud: str = "oci") -> dict[st
         # Names the subnet router's tier tag.
         "tier": variables.get("tier", ""),
     }
-    resolved.update({"oci": _oci, "aws": _aws, "ecs": _ecs}[cloud](variables))
+    resolved.update(NO_GOOGLE)
+    resolved.update({"oci": _oci, "aws": _aws, "ecs": _ecs, "google": _google}[cloud](variables))
     resolved.update(_private_endpoints(environment_path, resolved["network_cidr"]) if cloud == "oci"
                     else NO_PRIVATE_ENDPOINTS)
     return resolved
@@ -208,6 +211,38 @@ def _ecs(variables: dict) -> dict[str, str]:
     }
 
 
+def _google(variables: dict) -> dict[str, str]:
+    """The API is reached through the GKE DNS endpoint, never the tailnet. → docs/validate-gke.md"""
+    return {
+        "home_region": variables["region"],
+        "kube_endpoint": "",
+        "needs_tailnet": "false",
+        # The template defaults the subnet router on; it serves workloads, not the API.
+        "tailscale_enabled": "true" if _flag(variables, "tailscaleEnabled", absent=True) else "false",
+        # Read from the cluster after the apply: the var-file usually says `latest`.
+        "kubernetes_version": "",
+        "vault_ocid": "",
+        "vault_compartment_ocid": "",
+        "compartment_name": "",
+        "compartment_ocid": "",
+        "parent_compartment_ocid": "",
+        "network_cidr": variables.get("subnetCidr", ""),
+        # The template keeps a stale projectId it ignores when it creates the project.
+        "project_id": "" if _flag(variables, "createProject", absent=True) else variables.get("projectId", ""),
+        "gke_mode": variables.get("gkeMode") or "standard",
+        # run --all destroy keeps a prevent_destroy unit and its dependencies standing.
+        "cluster_prevent_destroy": "true" if _flag(variables, "clusterPreventDestroy", absent=True) else "false",
+        # Internal load balancers only, which a runner off the tailnet cannot probe.
+        "public_endpoints": "true" if _flag(variables, "publicEndpoints", absent=False) else "false",
+        # Off by default, and then the claims' disks outlive the destroy.
+        "predestroy_pvc_cleanup": "true" if _flag(variables, "predestroyPvcCleanupEnabled", absent=False) else "false",
+        # The hook that does both cleanups; off, it exits before either. On by default.
+        "predestroy_lb_cleanup": "true" if _flag(variables, "predestroyLbCleanupEnabled", absent=True) else "false",
+        # Where a killed run's .tflock objects are swept from before a destroy.
+        "state_bucket": variables.get("stateBucket", ""),
+    }
+
+
 def summary(variables: dict, facts_: dict[str, str], environment_path: str, revision: str) -> str:
     lines = [
         f"### Validating `{environment_path}`",
@@ -215,8 +250,10 @@ def summary(variables: dict, facts_: dict[str, str], environment_path: str, revi
         f"- cluster: `{facts_['cluster_name']}` in `{facts_['region']}`",
         # Off needs_tailnet, not kube_endpoint: only OKE has the latter, and
         # ECS has no control plane to describe at all.
-        f"- network: {'private, reached over the tailnet' if facts_['needs_tailnet'] == 'true' else 'public'}",
+        f"- network: {_network(facts_)}",
     ]
+    if facts_.get("gke_mode"):
+        lines.append(f"- GKE mode: `{facts_['gke_mode']}`")
     if revision:
         lines.append(f"- GitOps revision under test: `{revision}`")
     lines += [
@@ -231,9 +268,21 @@ def summary(variables: dict, facts_: dict[str, str], environment_path: str, revi
     return "\n".join(lines) + "\n"
 
 
-def set_revision(text: str, revision: str) -> str:
-    """Point the GitOps source at the branch under test, in the checkout only."""
+def _network(facts_: dict[str, str]) -> str:
+    if facts_["needs_tailnet"] == "true":
+        return "private, reached over the tailnet"
+    return "reached through the GKE DNS endpoint" if facts_.get("gke_mode") else "public"
+
+
+def set_revision(text: str, revision: str, optional: bool = False) -> str:
+    """Point the GitOps source at the branch under test, in the checkout only.
+
+    `optional` accepts a stack that declares none: the GKE stack keeps the revision in the
+    ApplicationSet alone. → docs/validate-gke.md
+    """
     found = REVISION.findall(text)
+    if optional and not found:
+        return text
     if len(found) != 1:
         raise SystemExit(
             f"expected exactly one project_repo_revision, found {len(found)} — "
@@ -310,6 +359,7 @@ def main(argv: list[str] | None = None) -> int:
     revise = commands.add_parser("set-revision", help="rewrite project_repo_revision in place")
     revise.add_argument("--stack-file", required=True)
     revise.add_argument("--revision", required=True)
+    revise.add_argument("--optional", action="store_true", help="leave a stack that declares no revision untouched")
 
     argo = commands.add_parser(
         "set-gitops-revision", help="rewrite the ApplicationSet's project-repository targetRevision in place"
@@ -340,7 +390,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     path = Path(args.stack_file)
-    path.write_text(set_revision(path.read_text(), args.revision))
+    text = path.read_text()
+    rewritten = set_revision(text, args.revision, args.optional)
+    if rewritten == text and args.optional:
+        print(f"{path} declares no project_repo_revision; the ApplicationSet carries it")
+        return 0
+    path.write_text(rewritten)
     print(f"project_repo_revision is now {args.revision} in {path}")
     return 0
 

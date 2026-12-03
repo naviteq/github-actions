@@ -3,7 +3,7 @@ name: Environment facts
 description: >
   Read a scaffolded environment's .boilerplate.yml and answer what standing it
   up needs: region, endpoint, whether a tailnet is required, and which directory
-  to apply. Both clouds answer the same keys. Optionally repoints the GitOps
+  to apply. Every cloud answers the same keys. Optionally repoints the GitOps
   revision at the branch under test. See docs/validate-oke.md.
 
 inputs:
@@ -11,7 +11,7 @@ inputs:
     description: The environment in this repository, e.g. terragrunt/demo/eu-frankfurt-1/oke
     required: true
   cloud:
-    description: Which var-file shape this is — oci, aws or ecs
+    description: Which var-file shape this is — oci, aws, ecs or google
     required: false
     default: oci
   set_revision:
@@ -84,12 +84,33 @@ outputs:
   load_balancer_cidr:
     description: The subnet the private load balancer lands in (pub_lb), empty unless private DNS is on
     value: ${{ steps.facts.outputs.load_balancer_cidr }}
+  project_id:
+    description: The GCP project the var-file adopts, empty off google or when the environment creates its own
+    value: ${{ steps.facts.outputs.project_id }}
+  gke_mode:
+    description: standard or autopilot on google, empty elsewhere
+    value: ${{ steps.facts.outputs.gke_mode }}
+  cluster_prevent_destroy:
+    description: "true when a google environment keeps its cluster on teardown, empty elsewhere"
+    value: ${{ steps.facts.outputs.cluster_prevent_destroy }}
+  public_endpoints:
+    description: "true when a google environment's expose preset gets public load balancers, empty elsewhere"
+    value: ${{ steps.facts.outputs.public_endpoints }}
+  predestroy_pvc_cleanup:
+    description: "true when a google environment deletes its claims' disks on teardown, empty elsewhere"
+    value: ${{ steps.facts.outputs.predestroy_pvc_cleanup }}
+  predestroy_lb_cleanup:
+    description: "true when a google environment runs the pre-destroy cleanup hook, empty elsewhere"
+    value: ${{ steps.facts.outputs.predestroy_lb_cleanup }}
+  state_bucket:
+    description: The GCS bucket a google environment keeps its state in, empty elsewhere
+    value: ${{ steps.facts.outputs.state_bucket }}
 
 runs:
   using: composite
   steps:
     - name: Ensure yq
-      uses: naviteq/github-actions/.github/actions/ensure-tool@4576b29786615d0cf0baa0fc4109f95a8b165461
+      uses: naviteq/github-actions/.github/actions/ensure-tool@65078ddd19e3bee3fc8ac779a0bb34dae9fb226e
       with:
         tool: yq
         version: 4.54.1
@@ -134,12 +155,17 @@ runs:
         ENVIRONMENT_PATH: ${{ inputs.environment_path }}
         CLUSTER_NAME: ${{ steps.facts.outputs.cluster_name }}
         REVISION: ${{ inputs.set_revision }}
+        CLOUD: ${{ inputs.cloud }}
       run: |
         set -euo pipefail
         script="${ACTION_PATH}/environment_facts.py"
+        # The GKE stack declares no revision of its own; elsewhere a missing one is shape drift.
+        optional=""
+        [ "${CLOUD}" = "google" ] && optional="--optional"
         # Uncommitted, in this checkout only: the committed value stays `main`
         # so no dead branch reference survives the merge.
-        python3 "${script}" set-revision \
+        # shellcheck disable=SC2086
+        python3 "${script}" set-revision ${optional} \
           --stack-file "${ENVIRONMENT_PATH}/terragrunt.stack.hcl" \
           --revision "${REVISION}"
 
