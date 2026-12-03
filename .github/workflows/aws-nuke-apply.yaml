@@ -158,11 +158,10 @@ jobs:
               echo "Created label: ${name}"
               return 0
             fi
-            if gh label list --repo "${{ github.repository }}" \
+            if grep -qx "${name}" < <(gh label list --repo "${{ github.repository }}" \
                 --search "${name}" \
                 --json name \
-                --jq ".[] | select(.name == \"${name}\") | .name" \
-                | grep -qx "${name}"; then
+                --jq ".[] | select(.name == \"${name}\") | .name"); then
               echo "Label already present: ${name}"
             else
               echo "::error::Failed to ensure label '${name}' exists in ${{ github.repository }}." >&2
@@ -294,7 +293,7 @@ jobs:
           # Use grep -P -x with a fully anchored pattern. -x means the entire line must match;
           # this rejects trailing text like "/approve nuke-123 please".
           pattern='^/approve[[:space:]]+nuke-'"${PLAN_RUN_ID}"'$'
-          if ! printf '%s' "${COMMENT}" | grep -qE -x "${pattern}"; then
+          if ! grep -qE -x "${pattern}" <<<"${COMMENT}"; then
             gh issue comment "${ISSUE}" \
               --repo "${{ github.repository }}" \
               --body "Apply refused: approval comment did not match the required format \`/approve nuke-${PLAN_RUN_ID}\`."
@@ -401,7 +400,7 @@ jobs:
             if [[ "${owner_lc}" == */* ]]; then
               org="${owner_lc%/*}"
               team="${owner_lc#*/}"
-              if gh api "orgs/${org}/teams/${team}/memberships/${ACTOR}" --jq '.state' 2>/dev/null | grep -qx active; then
+              if grep -qx active < <(gh api "orgs/${org}/teams/${team}/memberships/${ACTOR}" --jq '.state' 2>/dev/null); then
                 match=1; break
               fi
             fi
@@ -428,7 +427,7 @@ jobs:
           trap 'echo "::endgroup::"' EXIT
           echo "::group::Mark audit issue as apply-in-progress"
           labels="$(gh issue view "${ISSUE}" --repo "${{ github.repository }}" --json labels --jq '[.labels[].name]')"
-          if echo "${labels}" | grep -qE '"nuke:applying"'; then
+          if grep -qE '"nuke:applying"' <<<"${labels}"; then
             echo "::error::Issue ${ISSUE} already has nuke:applying label — refusing concurrent apply." >&2
             exit 1
           fi
@@ -440,14 +439,14 @@ jobs:
 
       - name: Ensure AWS CLI v2
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: naviteq/github-actions/.github/actions/ensure-tool@4576b29786615d0cf0baa0fc4109f95a8b165461
+        uses: naviteq/github-actions/.github/actions/ensure-tool@e7ab9a66bbb34c84fd5ea54e482d1e3e7f17f781
         with:
           tool: aws
           version: ${{ inputs.aws_cli_version }}
 
       - name: Configure AWS credentials (OIDC)
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ secrets.aws_iam_role }}
           role-session-name: github-${{ github.repository_id }}-${{ github.actor_id }}-nuke-apply
@@ -565,7 +564,7 @@ jobs:
 
       - name: Ensure aws-nuke
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: naviteq/github-actions/.github/actions/ensure-tool@4576b29786615d0cf0baa0fc4109f95a8b165461
+        uses: naviteq/github-actions/.github/actions/ensure-tool@e7ab9a66bbb34c84fd5ea54e482d1e3e7f17f781
         with:
           tool: aws-nuke
           version: ${{ inputs.aws_nuke_version }}
