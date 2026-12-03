@@ -186,7 +186,7 @@ permissions: {}
 
 jobs:
   plan:
-    uses: naviteq/github-actions/.github/workflows/terragrunt-plan.yaml@679913b4710ff0db07dbad6db18b216dbd178047
+    uses: naviteq/github-actions/.github/workflows/terragrunt-plan.yaml@ad645855af6bb7d192cb3c14a3fe2f0dbf524750
     permissions:
       contents: read
       id-token: write
@@ -246,7 +246,7 @@ jobs:
 
       - name: Reconcile the drift issues
         id: drift
-        uses: naviteq/github-actions/.github/actions/terragrunt-drift-issues@679913b4710ff0db07dbad6db18b216dbd178047
+        uses: naviteq/github-actions/.github/actions/terragrunt-drift-issues@ad645855af6bb7d192cb3c14a3fe2f0dbf524750
         with:
           changes: ${{ needs.plan.outputs.changes }}
           counts_dir: counts
