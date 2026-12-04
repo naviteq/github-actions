@@ -131,8 +131,8 @@ jobs:
           ensure_label() {
             if gh label create "$1" --repo "${{ github.repository }}" --color "$2" --description "$3" 2>/dev/null; then
               echo "Created label: $1"
-            elif gh label list --repo "${{ github.repository }}" --search "$1" --json name \
-                --jq ".[] | select(.name == \"$1\") | .name" | grep -qx "$1"; then
+            elif grep -qx "$1" < <(gh label list --repo "${{ github.repository }}" --search "$1" --json name \
+                --jq ".[] | select(.name == \"$1\") | .name"); then
               echo "Label already present: $1"
             else
               echo "::error::Failed to ensure label '$1' exists." >&2
@@ -154,7 +154,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! [[ "${PLAN_RUN_ID}" =~ ^[0-9]+$ ]] \
-              || ! printf '%s' "${COMMENT}" | grep -qE -x "^/approve[[:space:]]+gcp-nuke-${PLAN_RUN_ID}$"; then
+              || ! grep -qE -x "^/approve[[:space:]]+gcp-nuke-${PLAN_RUN_ID}$" <<<"${COMMENT}"; then
             gh issue comment "${ISSUE}" --repo "${{ github.repository }}" \
               --body "Apply refused: the approval comment did not match \`/approve gcp-nuke-${PLAN_RUN_ID}\`."
             gh issue edit "${ISSUE}" --repo "${{ github.repository }}" --add-label gcp-nuke:failed || true
@@ -204,7 +204,7 @@ jobs:
       - name: Locate the scope helper
         id: scope
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: naviteq/github-actions/.github/actions/gcp-nuke-scope@4576b29786615d0cf0baa0fc4109f95a8b165461
+        uses: naviteq/github-actions/.github/actions/gcp-nuke-scope@786adbef56ec3c5b4bbd2fdd5f5e6154f6a96ee0
 
       - name: Re-resolve targets and production guard
         if: ${{ steps.pause.outputs.skip != 'true' }}
@@ -319,7 +319,7 @@ jobs:
             owner_lc="${owner,,}"
             if [[ "${owner_lc}" == "${actor_lc}" ]]; then match=1; break; fi
             if [[ "${owner_lc}" == */* ]] \
-                && gh api "orgs/${owner_lc%/*}/teams/${owner_lc#*/}/memberships/${ACTOR}" --jq '.state' 2>/dev/null | grep -qx active; then
+                && grep -qx active < <(gh api "orgs/${owner_lc%/*}/teams/${owner_lc#*/}/memberships/${ACTOR}" --jq '.state' 2>/dev/null); then
               match=1; break
             fi
           done <<< "${owners}"
@@ -408,7 +408,7 @@ jobs:
 
       - name: Ensure gcp-nuke
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: naviteq/github-actions/.github/actions/ensure-tool@4576b29786615d0cf0baa0fc4109f95a8b165461
+        uses: naviteq/github-actions/.github/actions/ensure-tool@786adbef56ec3c5b4bbd2fdd5f5e6154f6a96ee0
         with:
           tool: gcp-nuke
           version: ${{ inputs.gcp_nuke_version }}

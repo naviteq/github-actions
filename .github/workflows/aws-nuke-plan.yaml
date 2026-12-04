@@ -275,14 +275,14 @@ jobs:
 
       - name: Ensure AWS CLI v2
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: naviteq/github-actions/.github/actions/ensure-tool@4576b29786615d0cf0baa0fc4109f95a8b165461
+        uses: naviteq/github-actions/.github/actions/ensure-tool@786adbef56ec3c5b4bbd2fdd5f5e6154f6a96ee0
         with:
           tool: aws
           version: ${{ inputs.aws_cli_version }}
 
       - name: Configure AWS credentials (OIDC)
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ secrets.aws_iam_role }}
           role-session-name: github-${{ github.repository_id }}-${{ github.actor_id }}-nuke-plan
@@ -362,7 +362,7 @@ jobs:
 
       - name: Ensure aws-nuke
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: naviteq/github-actions/.github/actions/ensure-tool@4576b29786615d0cf0baa0fc4109f95a8b165461
+        uses: naviteq/github-actions/.github/actions/ensure-tool@786adbef56ec3c5b4bbd2fdd5f5e6154f6a96ee0
         with:
           tool: aws-nuke
           version: ${{ inputs.aws_nuke_version }}
@@ -814,11 +814,10 @@ jobs:
             fi
             # Either it already exists, or creation failed for another reason.
             # Verify presence so we surface real failures instead of swallowing them.
-            if gh label list --repo "${{ github.repository }}" \
+            if grep -qx "${name}" < <(gh label list --repo "${{ github.repository }}" \
                 --search "${name}" \
                 --json name \
-                --jq ".[] | select(.name == \"${name}\") | .name" \
-                | grep -qx "${name}"; then
+                --jq ".[] | select(.name == \"${name}\") | .name"); then
               echo "Label already present: ${name}"
             else
               echo "::error::Failed to ensure label '${name}' exists in ${{ github.repository }}." >&2

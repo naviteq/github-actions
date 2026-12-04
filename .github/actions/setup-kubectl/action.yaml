@@ -49,7 +49,7 @@ runs:
         echo "version=${version}" >> "$GITHUB_OUTPUT"
 
     - name: Ensure kubectl ${{ steps.resolve.outputs.version }}
-      uses: naviteq/github-actions/.github/actions/ensure-tool@4576b29786615d0cf0baa0fc4109f95a8b165461
+      uses: naviteq/github-actions/.github/actions/ensure-tool@786adbef56ec3c5b4bbd2fdd5f5e6154f6a96ee0
       with:
         tool: kubectl
         version: ${{ steps.resolve.outputs.version }}
