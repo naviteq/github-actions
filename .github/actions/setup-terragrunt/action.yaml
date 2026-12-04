@@ -84,14 +84,14 @@ runs:
     # Keeps a binary the runner image bakes at the pinned version, installs into $RUNNER_TEMP/bin otherwise.
     - name: Ensure the engine
       id: engine
-      uses: naviteq/github-actions/.github/actions/ensure-tool@2987d1d289f8ccf22c23b2d8252f580b43375f13
+      uses: naviteq/github-actions/.github/actions/ensure-tool@262dae302e5a45c6963a24d82a3f0560847114be
       with:
         tool: ${{ inputs.engine }}
         version: ${{ steps.resolve.outputs.opentofu }}${{ steps.resolve.outputs.terraform }}
 
     - name: Ensure Terragrunt
       id: terragrunt
-      uses: naviteq/github-actions/.github/actions/ensure-tool@2987d1d289f8ccf22c23b2d8252f580b43375f13
+      uses: naviteq/github-actions/.github/actions/ensure-tool@262dae302e5a45c6963a24d82a3f0560847114be
       with:
         tool: terragrunt
         version: ${{ steps.resolve.outputs.terragrunt }}
