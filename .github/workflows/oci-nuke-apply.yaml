@@ -253,8 +253,8 @@ jobs:
               echo "Created label: ${name}"
               return 0
             fi
-            if gh label list --repo "${{ github.repository }}" --search "${name}" --json name \
-                --jq ".[] | select(.name == \"${name}\") | .name" | grep -qx "${name}"; then
+            if grep -qx "${name}" < <(gh label list --repo "${{ github.repository }}" --search "${name}" --json name \
+                --jq ".[] | select(.name == \"${name}\") | .name"); then
               echo "Label already present: ${name}"
             else
               echo "::error::Failed to ensure label '${name}' exists." >&2
@@ -380,7 +380,7 @@ jobs:
           echo "::group::Re-validate the approval comment against the strict pattern"
           # -x anchors the whole line, so trailing text like "… please" is rejected.
           pattern='^/approve[[:space:]]+oci-nuke-'"${PLAN_RUN_ID}"'$'
-          if ! printf '%s' "${COMMENT}" | grep -qE -x "${pattern}"; then
+          if ! grep -qE -x "${pattern}" <<<"${COMMENT}"; then
             gh issue comment "${ISSUE}" --repo "${{ github.repository }}" \
               --body "Apply refused: the approval comment did not match \`/approve oci-nuke-${PLAN_RUN_ID}\`."
             gh issue edit "${ISSUE}" --repo "${{ github.repository }}" --add-label oci-nuke:failed || true
@@ -465,7 +465,7 @@ jobs:
             if [[ "${owner_lc}" == */* ]]; then
               org="${owner_lc%/*}"
               team="${owner_lc#*/}"
-              if gh api "orgs/${org}/teams/${team}/memberships/${ACTOR}" --jq '.state' 2>/dev/null | grep -qx active; then
+              if grep -qx active < <(gh api "orgs/${org}/teams/${team}/memberships/${ACTOR}" --jq '.state' 2>/dev/null); then
                 match=1; break
               fi
             fi

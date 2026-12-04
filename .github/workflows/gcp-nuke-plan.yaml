@@ -152,7 +152,7 @@ jobs:
       - name: Locate the scope helper
         id: scope
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: naviteq/github-actions/.github/actions/gcp-nuke-scope@4576b29786615d0cf0baa0fc4109f95a8b165461
+        uses: naviteq/github-actions/.github/actions/gcp-nuke-scope@a89eeede300f5c8d1e8652665b63a18da3cf572d
 
       - name: Resolve targets and production guard
         id: targets
@@ -171,7 +171,7 @@ jobs:
             echo "::error::nuke_config_path '${NUKE_CONFIG}' not found in the caller repository." >&2
             exit 1
           fi
-          if ! yq --version 2>&1 | grep -q mikefarah; then
+          if ! grep -q mikefarah < <(yq --version 2>&1); then
             echo "::error::mikefarah yq is required on the runner to read the gcp-nuke config." >&2
             exit 1
           fi
@@ -271,7 +271,7 @@ jobs:
 
       - name: Ensure gcp-nuke
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: naviteq/github-actions/.github/actions/ensure-tool@4576b29786615d0cf0baa0fc4109f95a8b165461
+        uses: naviteq/github-actions/.github/actions/ensure-tool@a89eeede300f5c8d1e8652665b63a18da3cf572d
         with:
           tool: gcp-nuke
           version: ${{ inputs.gcp_nuke_version }}
@@ -646,8 +646,8 @@ jobs:
           ensure_label() {
             if gh label create "$1" --repo "${{ github.repository }}" --color "$2" --description "$3" 2>/dev/null; then
               echo "Created label: $1"
-            elif gh label list --repo "${{ github.repository }}" --search "$1" --json name \
-                --jq ".[] | select(.name == \"$1\") | .name" | grep -qx "$1"; then
+            elif grep -qx "$1" < <(gh label list --repo "${{ github.repository }}" --search "$1" --json name \
+                --jq ".[] | select(.name == \"$1\") | .name"); then
               echo "Label already present: $1"
             else
               echo "::error::Failed to ensure label '$1' exists." >&2

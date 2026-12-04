@@ -1,0 +1,68 @@
+---
+name: GKE credentials
+description: >-
+  Write a kubeconfig for a GKE cluster that reaches the control plane through its
+  DNS endpoint and authenticates through gke-gcloud-auth-plugin, so the token
+  refreshes for as long as the job runs. Needs configure-google-credentials first.
+  → see docs/gke-credentials.md
+
+inputs:
+  cluster_id:
+    description: The cluster's resource ID, projects/<project>/locations/<location>/clusters/<name> — the gke unit's cluster_id output.
+    required: true
+
+outputs:
+  kubeconfig:
+    description: Path to the kubeconfig written; also exported as KUBECONFIG.
+    value: ${{ steps.credentials.outputs.kubeconfig_path }}
+  project_id:
+    description: The project parsed from cluster_id.
+    value: ${{ steps.parse.outputs.project_id }}
+  location:
+    description: The cluster's location — a region for a regional cluster, a zone for a zonal one.
+    value: ${{ steps.parse.outputs.location }}
+  cluster_name:
+    description: The cluster name parsed from cluster_id.
+    value: ${{ steps.parse.outputs.cluster_name }}
+
+runs:
+  using: composite
+  steps:
+    # From the ID, not from the var-file: a zonal cluster's location is its zone, not the region.
+    - name: Parse the cluster ID
+      id: parse
+      shell: bash
+      env:
+        CLUSTER_ID: ${{ inputs.cluster_id }}
+      run: |
+        set -euo pipefail
+        if [[ ! "${CLUSTER_ID}" =~ ^projects/([^/]+)/locations/([^/]+)/clusters/([^/]+)$ ]]; then
+          echo "::error::cluster_id '${CLUSTER_ID}' is not projects/<project>/locations/<location>/clusters/<name>." >&2
+          exit 1
+        fi
+        {
+          echo "project_id=${BASH_REMATCH[1]}"
+          echo "location=${BASH_REMATCH[2]}"
+          echo "cluster_name=${BASH_REMATCH[3]}"
+        } >> "$GITHUB_OUTPUT"
+
+    # Without it the kubeconfig is written fine and every kubectl call fails afterwards.
+    - name: Check the auth plugin
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! command -v gke-gcloud-auth-plugin > /dev/null; then
+          echo "::error::gke-gcloud-auth-plugin is not on PATH. Run on terraform-base, whose image carries it." >&2
+          exit 1
+        fi
+        gke-gcloud-auth-plugin --version
+
+    - name: Write the kubeconfig
+      id: credentials
+      uses: google-github-actions/get-gke-credentials@3da1e46a907576cefaa90c484278bb5b259dd395 # v3.0.0
+      with:
+        project_id: ${{ steps.parse.outputs.project_id }}
+        location: ${{ steps.parse.outputs.location }}
+        cluster_name: ${{ steps.parse.outputs.cluster_name }}
+        use_dns_based_endpoint: true
+        use_auth_provider: true

@@ -902,8 +902,8 @@ jobs:
               echo "Created label: ${name}"
               return 0
             fi
-            if gh label list --repo "${{ github.repository }}" --search "${name}" --json name \
-                --jq ".[] | select(.name == \"${name}\") | .name" | grep -qx "${name}"; then
+            if grep -qx "${name}" < <(gh label list --repo "${{ github.repository }}" --search "${name}" --json name \
+                --jq ".[] | select(.name == \"${name}\") | .name"); then
               echo "Label already present: ${name}"
             else
               echo "::error::Failed to ensure label '${name}' exists." >&2
