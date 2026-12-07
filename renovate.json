@@ -1,19 +1,5 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", "github>naviteq-ltd/.github:renovate-config"],
-  "enabledManagers": [
-    "github-actions",
-    "docker"
-  ],
-  "packageRules": [
-    {
-      "matchManagers": ["github-actions"],
-      "groupName": "github actions updates"
-    },
-    {
-      "matchManagers": ["docker"],
-      "matchFileNames": [".github/workflows/**"],
-      "groupName": "workflow docker image updates"
-    }
-  ]
+  "description": "Renovate is off in this mirror. mirror.yaml in naviteq-ltd/github-workflows overwrites .github/workflows and .github/actions on every release, so a bump here would be lost; Renovate updates the source repository instead.",
+  "enabled": false
 }
