@@ -1,0 +1,40 @@
+---
+name: Registry secret on Google
+description: >
+  Make sure a Google environment's project holds the naviteq-registry secret before the rest of its
+  stack applies: fetch the catalog at the environment's commit and run its
+  scripts/client-setup-google.sh --registry-secret <environment> --yes from the repository root, with
+  the ambient gcloud credentials. The client pair reaches the script through its environment only.
+  Fails exactly when the script fails.
+
+inputs:
+  environment:
+    description: The environment's name under terragrunt/, whose global/project unit has applied
+    required: true
+  catalog_sha:
+    description: The catalog commit the environment was rendered from, as 40 lowercase hex characters
+    required: true
+  client_id:
+    description: Runestra registry client id, written into the secret when it is missing
+    required: true
+  client_secret:
+    description: Runestra registry client secret, written with the client id
+    required: true
+  console_url:
+    description: Console origin; set, the catalog is fetched over https through the broker's credential helper
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Write the registry secret
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        ENVIRONMENT: ${{ inputs.environment }}
+        CATALOG_SHA: ${{ inputs.catalog_sha }}
+        CONSOLE_URL: ${{ inputs.console_url }}
+        RUNESTRA_CLIENT_ID: ${{ inputs.client_id }}
+        RUNESTRA_CLIENT_SECRET: ${{ inputs.client_secret }}
+      run: python3 "${ACTION_PATH}/registry_secret_google.py"
