@@ -528,7 +528,7 @@ jobs:
       - name: Install oci-nuke
         if: ${{ steps.pause.outputs.skip != 'true' && steps.baked_probe.outputs.baked != 'true' }}
         # The public mirror: any org can resolve it, and any token reads its release. → see docs/oci-nuke.md
-        uses: naviteq/oci-nuke@8f94dbf8e9a2b893fd9c31f65897571caedc6a25 # v3.1.1
+        uses: naviteq/oci-nuke@5cf6dd984e72e404c654291b3e66bbf787bddedb # v3.1.3
         with:
           # The SHA pins the action's code; `version` picks the release it installs.
           version: ${{ inputs.oci_nuke_version }}

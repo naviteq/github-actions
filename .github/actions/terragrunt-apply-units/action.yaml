@@ -85,6 +85,10 @@ inputs:
     description: For run with state_lock, how long each command waits for the state lock before its unit fails
     required: false
     default: 5m
+  timeout_minutes:
+    description: For run, stop the whole run after this many minutes with SIGINT to every process it started, so the engine writes its state and releases the lock; ten minutes later SIGKILL. Empty sets no limit
+    required: false
+    default: ""
   console_url:
     description: For run fresh, the Runestra Console origin events are posted to; empty sends nothing and changes nothing
     required: false
@@ -178,6 +182,7 @@ runs:
         PARALLELISM: ${{ inputs.parallelism }}
         STATE_LOCK: ${{ inputs.state_lock }}
         LOCK_TIMEOUT: ${{ inputs.lock_timeout }}
+        TIMEOUT_MINUTES: ${{ inputs.timeout_minutes }}
         CONSOLE_URL: ${{ inputs.console_url }}
         CONSOLE_AUDIENCE: ${{ inputs.console_audience }}
         CONSOLE_RUN_ID: ${{ inputs.console_run_id }}
@@ -195,9 +200,17 @@ runs:
               --second-approver-cost "${SECOND_APPROVER_COST}" --comments-file "${COMMENTS_FILE}" \
               --approvers "${APPROVERS}" ;;
           run)
-            python3 "${script}" run --phase "${PHASE}" --metadata "${METADATA}" --units "${UNITS}" \
+            # timeout(1) signals its own process group, so terragrunt and tofu stop too. → docs/terragrunt-apply.md
+            limit=()
+            [ -z "${TIMEOUT_MINUTES}" ] || limit=(timeout --signal=INT --kill-after=10m "${TIMEOUT_MINUTES}m")
+            status=0
+            ${limit[@]+"${limit[@]}"} python3 "${script}" run --phase "${PHASE}" --metadata "${METADATA}" --units "${UNITS}" \
               --working-directory "${WORKING_DIRECTORY}" --plans-dir "${PLANS_DIR}" --engine "${ENGINE}" \
               --expect-json "${EXPECT_JSON}" --parallelism "${PARALLELISM}" \
-              $([ "${SKIP_UNSETTLED_STATE}" != "true" ] || echo --skip-unsettled-state) ;;
+              $([ "${SKIP_UNSETTLED_STATE}" != "true" ] || echo --skip-unsettled-state) || status=$?
+            if [ -n "${TIMEOUT_MINUTES}" ] && { [ "${status}" -eq 124 ] || [ "${status}" -eq 137 ]; }; then
+              echo "::error title=Timed out::the ${PHASE} run passed timeout_minutes (${TIMEOUT_MINUTES}) and was stopped"
+            fi
+            exit "${status}" ;;
           *) echo "::error title=Unknown command::${COMMAND}"; exit 1 ;;
         esac
