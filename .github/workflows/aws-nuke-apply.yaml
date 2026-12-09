@@ -439,7 +439,7 @@ jobs:
 
       - name: Ensure AWS CLI v2
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: naviteq/github-actions/.github/actions/ensure-tool@e1b382fb18c4f55a2448715ee97d34f10a88011a
+        uses: naviteq/github-actions/.github/actions/ensure-tool@2f34e89d838d2ff5df078e6e0bf13407d2a9294f
         with:
           tool: aws
           version: ${{ inputs.aws_cli_version }}
@@ -564,7 +564,7 @@ jobs:
 
       - name: Ensure aws-nuke
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: naviteq/github-actions/.github/actions/ensure-tool@e1b382fb18c4f55a2448715ee97d34f10a88011a
+        uses: naviteq/github-actions/.github/actions/ensure-tool@2f34e89d838d2ff5df078e6e0bf13407d2a9294f
         with:
           tool: aws-nuke
           version: ${{ inputs.aws_nuke_version }}
