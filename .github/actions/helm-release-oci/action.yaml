@@ -98,7 +98,7 @@ runs:
   steps:
     # → see docs/helm-release-oci.md
     - name: Ensure Helm
-      uses: naviteq/github-actions/.github/actions/ensure-tool@abb88fd2cae0c62aef44ba14c57b85e8c59cada3
+      uses: naviteq/github-actions/.github/actions/ensure-tool@b62320a36d983cd911ede9c959a18b5ac71ffd04
       with:
         tool: helm
         version: 4.3.0
