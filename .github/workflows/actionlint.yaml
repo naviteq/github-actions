@@ -31,13 +31,13 @@ jobs:
 
       # On PATH before raven-actions/actionlint, so it skips its unpinned pipx and sudo apt installs. → see docs/actionlint.md
       - name: Ensure pyflakes
-        uses: naviteq/github-actions/.github/actions/ensure-tool@b62320a36d983cd911ede9c959a18b5ac71ffd04
+        uses: naviteq/github-actions/.github/actions/ensure-tool@f48b7bcaafb02d8badbefccb9078e03fd0bc58fb
         with:
           tool: pyflakes
           version: 4.0.3
 
       - name: Ensure shellcheck
-        uses: naviteq/github-actions/.github/actions/ensure-tool@b62320a36d983cd911ede9c959a18b5ac71ffd04
+        uses: naviteq/github-actions/.github/actions/ensure-tool@f48b7bcaafb02d8badbefccb9078e03fd0bc58fb
         with:
           tool: shellcheck
           version: 0.12.0
@@ -58,6 +58,6 @@ jobs:
 
       - name: Validate local actions
         if: ${{ always() }}
-        uses: naviteq/github-actions/.github/actions/action-lint@b62320a36d983cd911ede9c959a18b5ac71ffd04
+        uses: naviteq/github-actions/.github/actions/action-lint@f48b7bcaafb02d8badbefccb9078e03fd0bc58fb
         with:
           actions: .github/actions/*/action.y*ml
