@@ -57,12 +57,19 @@ runs:
         fi
         gke-gcloud-auth-plugin --version
 
+    # get-gke-credentials writes the removed gcp auth-provider or a one-hour token; gcloud writes the
+    # plugin as an exec credential. Only KUBECONFIG is exported, so tofu providers keep their own. → docs/gke-credentials.md
     - name: Write the kubeconfig
       id: credentials
-      uses: google-github-actions/get-gke-credentials@3da1e46a907576cefaa90c484278bb5b259dd395 # v3.0.0
-      with:
-        project_id: ${{ steps.parse.outputs.project_id }}
-        location: ${{ steps.parse.outputs.location }}
-        cluster_name: ${{ steps.parse.outputs.cluster_name }}
-        use_dns_based_endpoint: true
-        use_auth_provider: true
+      shell: bash
+      env:
+        PROJECT_ID: ${{ steps.parse.outputs.project_id }}
+        LOCATION: ${{ steps.parse.outputs.location }}
+        CLUSTER_NAME: ${{ steps.parse.outputs.cluster_name }}
+      run: |
+        set -euo pipefail
+        kubeconfig="${RUNNER_TEMP}/gke-kubeconfig-${CLUSTER_NAME}"
+        KUBECONFIG="${kubeconfig}" gcloud container clusters get-credentials "${CLUSTER_NAME}" \
+          --project "${PROJECT_ID}" --location "${LOCATION}" --dns-endpoint
+        echo "KUBECONFIG=${kubeconfig}" >> "$GITHUB_ENV"
+        echo "kubeconfig_path=${kubeconfig}" >> "$GITHUB_OUTPUT"
