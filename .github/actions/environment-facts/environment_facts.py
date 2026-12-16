@@ -29,7 +29,7 @@ SUBNET = re.compile(r'^\s*(?P<key>\w+)\s*=\s*"(?P<value>[^"]*)"')
 CIDRSUBNET = re.compile(r"^\$\{cidrsubnet\(local\.oci_oke_vcn_cidr,\s*(?P<newbits>\d+),\s*(?P<netnum>\d+)\)\}$")
 NO_PRIVATE_ENDPOINTS = {"private_dns": "false", "dns_listener_cidr": "", "load_balancer_cidr": ""}
 NO_GOOGLE = {"project_id": "", "gke_mode": "", "cluster_prevent_destroy": "", "public_endpoints": "",
-             "predestroy_pvc_cleanup": "", "predestroy_lb_cleanup": "", "state_bucket": ""}
+             "predestroy_pvc_cleanup": "", "predestroy_lb_cleanup": "", "state_bucket": "", "pods_cidr": ""}
 
 SOURCE_ITEM = re.compile(r'^(?P<indent> *)- +repoURL:')
 VALUES_REF = re.compile(r'^\s*ref: +values\s*$')
@@ -227,6 +227,8 @@ def _google(variables: dict) -> dict[str, str]:
         "compartment_ocid": "",
         "parent_compartment_ocid": "",
         "network_cidr": variables.get("subnetCidr", ""),
+        # The subnet router advertises it beside the node subnet; the services range is never routed.
+        "pods_cidr": variables.get("podsCidr", ""),
         # The template keeps a stale projectId it ignores when it creates the project.
         "project_id": "" if _flag(variables, "createProject", absent=True) else variables.get("projectId", ""),
         "gke_mode": variables.get("gkeMode") or "standard",
