@@ -36,7 +36,7 @@ runs:
         echo "version=${version}" >> "$GITHUB_OUTPUT"
 
     - name: Ensure oci-cli ${{ steps.resolve.outputs.version }}
-      uses: naviteq/github-actions/.github/actions/ensure-tool@c7380c1223eb8d2f82803f5a55a4c8599ce53b2c
+      uses: naviteq/github-actions/.github/actions/ensure-tool@c9a36108a72e91d671e78be5637c033bee8a4fb6
       with:
         tool: oci-cli
         version: ${{ steps.resolve.outputs.version }}
