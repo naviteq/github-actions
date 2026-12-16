@@ -204,7 +204,7 @@ jobs:
       - name: Locate the scope helper
         id: scope
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: naviteq/github-actions/.github/actions/gcp-nuke-scope@c718218cfa7b9171d3946ec1ae3ddaf12fed75f8
+        uses: naviteq/github-actions/.github/actions/gcp-nuke-scope@c7380c1223eb8d2f82803f5a55a4c8599ce53b2c
 
       - name: Re-resolve targets and production guard
         if: ${{ steps.pause.outputs.skip != 'true' }}
@@ -408,7 +408,7 @@ jobs:
 
       - name: Ensure gcp-nuke
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: naviteq/github-actions/.github/actions/ensure-tool@c718218cfa7b9171d3946ec1ae3ddaf12fed75f8
+        uses: naviteq/github-actions/.github/actions/ensure-tool@c7380c1223eb8d2f82803f5a55a4c8599ce53b2c
         with:
           tool: gcp-nuke
           version: ${{ inputs.gcp_nuke_version }}
