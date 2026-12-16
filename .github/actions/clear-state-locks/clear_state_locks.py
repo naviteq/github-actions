@@ -5,8 +5,10 @@ Best effort: every path exits 0 and a refused call only warns. A run that is kil
 releases its S3 native lock, so the next run fails every unit on `Error acquiring the state lock`.
 On AWS the sweep covers the regional state bucket and the global one, where units under `global/` keep
 their state; on OCI (CLOUD=oci) it covers the connection's one bucket through the S3-compatible
-endpoint with the state Customer Secret Key. Both stay under the prefix of the working directory. It is safe only where nothing else can
-hold a lock on that prefix. The CLI's output is captured and never printed. It lives beside its
+endpoint with the state Customer Secret Key; on Google (CLOUD=google) it covers GOOGLE_STATE_BUCKET through the authenticated
+gcloud. All stay under the prefix of the working directory. It is safe only where nothing else can
+hold a lock on that prefix. The CLI's output is captured and never printed, except gcloud's `ERROR:` line
+for a refused GCS listing. It lives beside its
 action because the public mirror copies actions only. → docs/terragrunt-apply-fresh.md
 
     WORKING_DIRECTORY=terragrunt/dev AWS_REGION=eu-central-1 \\
@@ -72,6 +74,17 @@ def aws(args: list[str], endpoint: str = "") -> subprocess.CompletedProcess | No
         return None
 
 
+def gcloud(args: list[str]) -> subprocess.CompletedProcess | None:
+    """Run a gcloud call with its output captured; None when the CLI did not run."""
+    try:
+        return subprocess.run(
+            ["gcloud", *args],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=AWS_TIMEOUT, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 def account() -> str | None:
     result = aws(["sts", "get-caller-identity", "--query", "Account", "--output", "text"])
     if result is None or result.returncode != 0:
@@ -109,10 +122,33 @@ def delete(bucket: str, region: str, key: str, endpoint: str = "") -> bool:
     return result is not None and result.returncode == 0
 
 
-def sweep(bucket: str, region: str, prefix: str, endpoint: str = "", required: bool = False) -> tuple[int, int] | None:
+def list_gcs_locks(bucket: str, prefix: str) -> list[str] | None:
+    """Every `.tflock` key under the prefix; None when the bucket does not exist."""
+    result = gcloud(["storage", "ls", f"gs://{bucket}/{prefix}**.tflock"])
+    if result is not None and result.returncode != 0:
+        if "matched no objects" in result.stderr:
+            return []
+        if "not found: 404" in result.stderr:
+            return None
+    if result is None or result.returncode != 0:
+        reason = next((line.strip() for line in (result.stderr if result else "").splitlines()
+                       if line.startswith("ERROR:")), "")
+        raise Refused(f"could not list {bucket}" + (f": {reason}" if reason else ""))
+    root = f"gs://{bucket}/"
+    keys = [line.strip()[len(root):] for line in result.stdout.splitlines() if line.strip().startswith(root)]
+    return [key for key in keys if key.startswith(prefix) and key.endswith(".tflock")]
+
+
+def delete_gcs(bucket: str, key: str) -> bool:
+    result = gcloud(["storage", "rm", f"gs://{bucket}/{key}"])
+    return result is not None and result.returncode == 0
+
+
+def sweep(bucket: str, region: str, prefix: str, endpoint: str = "", required: bool = False,
+          google: bool = False) -> tuple[int, int] | None:
     """Delete the bucket's locks under the prefix; returns (found, removed), None after a warning. A missing `required` bucket warns."""
     try:
-        listed = list_locks(bucket, region, prefix, endpoint)
+        listed = list_gcs_locks(bucket, prefix) if google else list_locks(bucket, region, prefix, endpoint)
     except Refused as error:
         warn(f"Stale state locks were not cleared: {error}")
         return None
@@ -122,7 +158,7 @@ def sweep(bucket: str, region: str, prefix: str, endpoint: str = "", required: b
     keys = listed or []
     removed = 0
     for key in keys:
-        if delete(bucket, region, key, endpoint):
+        if delete_gcs(bucket, key) if google else delete(bucket, region, key, endpoint):
             removed += 1
             warn(f"{key} removed. No other run of this environment can hold one.", title="Stale state lock")
         else:
@@ -152,16 +188,38 @@ def main_oci(prefix: str) -> None:
         report(f"No state lock is held under {prefix}.")
 
 
+def main_google(prefix: str) -> None:
+    """`GOOGLE_STATE_BUCKET`, read with the credential gcloud already holds."""
+    bucket = os.environ.get("GOOGLE_STATE_BUCKET", "").strip()
+    if not bucket:
+        warn("Stale state locks were not cleared: no Google state bucket (google_state_bucket)")
+        return
+    swept = sweep(bucket, "", prefix, required=True, google=True)
+    if swept is None:
+        return
+    found, removed = swept
+    if found:
+        report(f"{removed} stale state locks removed under {prefix}.")
+    else:
+        report(f"No state lock is held under {prefix}.")
+
+
 def main() -> int:
     working_directory = os.environ.get("WORKING_DIRECTORY", "")
     region = os.environ.get("AWS_REGION", "").strip()
     try:
         prefix = state_prefix(working_directory)
-        if prefix is not None and os.environ.get("CLOUD", "").strip() == "oci":
+        if prefix is None:
+            warn("Stale state locks were not cleared: no working directory")
+            return 0
+        if os.environ.get("CLOUD", "").strip() == "oci":
             main_oci(prefix)
             return 0
-        if prefix is None or not region:
-            warn("Stale state locks were not cleared: no working directory or no AWS region")
+        if os.environ.get("CLOUD", "").strip() == "google":
+            main_google(prefix)
+            return 0
+        if not region:
+            warn("Stale state locks were not cleared: no AWS region")
             return 0
         owner = account()
         if owner is None:

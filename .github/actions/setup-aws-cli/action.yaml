@@ -23,7 +23,7 @@ runs:
   steps:
     - name: Ensure aws
       id: ensure
-      uses: naviteq/github-actions/.github/actions/ensure-tool@b99510f39fa2752631b9b81d779485533dffa6d7
+      uses: naviteq/github-actions/.github/actions/ensure-tool@2bbad316d4dade43f996a7211f13078f44dbbfac
       with:
         tool: aws
         version: ${{ inputs.version }}
