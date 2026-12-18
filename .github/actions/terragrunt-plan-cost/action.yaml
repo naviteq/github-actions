@@ -23,7 +23,7 @@ runs:
     # A checksum-pinned release binary: infracost/actions is not on the org allowlist.
     - name: Ensure Infracost
       id: infracost
-      uses: naviteq/github-actions/.github/actions/ensure-tool@8a701dd17bb7ce9485c18516ceb08e28c1aaeb1b
+      uses: naviteq/github-actions/.github/actions/ensure-tool@722588850e78eca815c7a756b3101f1e3b6b1bb6
       with:
         tool: infracost
         version: 0.10.46
