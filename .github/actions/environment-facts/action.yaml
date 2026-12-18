@@ -105,12 +105,15 @@ outputs:
   state_bucket:
     description: The GCS bucket a google environment keeps its state in, empty elsewhere
     value: ${{ steps.facts.outputs.state_bucket }}
+  pods_cidr:
+    description: The pods secondary range of a google environment, empty elsewhere
+    value: ${{ steps.facts.outputs.pods_cidr }}
 
 runs:
   using: composite
   steps:
     - name: Ensure yq
-      uses: naviteq/github-actions/.github/actions/ensure-tool@b99510f39fa2752631b9b81d779485533dffa6d7
+      uses: naviteq/github-actions/.github/actions/ensure-tool@cddcbf7fdb30276370ad20a5071fb62da8246f95
       with:
         tool: yq
         version: 4.54.1
