@@ -193,7 +193,7 @@ concurrency:
 
 jobs:
   plan:
-    uses: naviteq/github-actions/.github/workflows/terragrunt-plan.yaml@c1827adf74af5cd6539af3bfd9c6587350f0f583
+    uses: naviteq/github-actions/.github/workflows/terragrunt-plan.yaml@9b8f48131dd4dc52b7cb2c13d976c4ef422092df
     permissions:
       contents: read
       id-token: write
@@ -264,7 +264,7 @@ jobs:
 
       - name: Open the issue that gates the destroy
         id: request
-        uses: naviteq/github-actions/.github/actions/terragrunt-apply-gate@c1827adf74af5cd6539af3bfd9c6587350f0f583
+        uses: naviteq/github-actions/.github/actions/terragrunt-apply-gate@9b8f48131dd4dc52b7cb2c13d976c4ef422092df
         with:
           command: request
           sha: ${{ github.sha }}
