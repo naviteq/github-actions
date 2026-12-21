@@ -8,7 +8,9 @@ steps; every decision that is not a CLI call lives here so it can be unit tested
     auto-approve   whether the human gate may be skipped for these targets
     extract        the "would remove" rows of one project's JSON scan log, reconciled with its summary
     errors         the error lines of a scan log, so a partial scan is not silent
-    verify         a fresh scan against the approved plan: clean, listing errors, or unapproved rows
+    gke-ai-regions the regions whose GKE listing failed on an AI zone, to cross-check with gcloud
+    verify         a fresh scan against the approved plan: clean, listing errors, a cluster to delete by hand,
+                   or unapproved rows
     narrow-config  the config with one keep-filter per approved type, so a pass deletes approved names only
     types          the resource types the approved plan lists for one project
     sweep          the leftover projects in a folder, as Project rows
@@ -21,18 +23,26 @@ their project and `global` as their region. → see docs/gcp-nuke.md
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 SWEEP_TYPE = "Project"
 APPROVED_FILTER_VALUE = "gcp-nuke-approved-plan"
 SUMMARY_RE = re.compile(r"Scan complete: (\d+) total, (\d+) nukeable, (\d+) filtered")
+# A special-purpose zone such as europe-west4-ai1a: Compute lists it, GKE and Filestore reject it.
+AI_ZONE_RE = re.compile(r"\b([a-z]+-[a-z]+\d+)-(ai\d+[a-z])\b")
+# gcloud exits 0 with a partial list when a location does not answer, and says so on stderr.
+GCLOUD_PARTIAL_RE = re.compile(r"did not respond|may be incomplete", re.IGNORECASE)
+GO_DURATION_RE = re.compile(r"([-+]?)((?:(?:\d+\.?\d*|\.\d+)(?:ns|us|µs|ms|s|m|h))+)")
+GO_DURATION_PART_RE = re.compile(r"(\d+\.?\d*|\.\d+)(ns|us|µs|ms|s|m|h)")
+GO_DURATION_UNITS = {"ns": 1e-9, "us": 1e-6, "µs": 1e-6, "ms": 1e-3, "s": 1, "m": 60, "h": 3600}
 
 # verify's exit codes, read by gcp-nuke-apply.yaml.
-VERIFY_CLEAN, VERIFY_MALFORMED, VERIFY_LISTING_ERRORS, VERIFY_UNAPPROVED = 0, 1, 2, 3
+VERIFY_CLEAN, VERIFY_MALFORMED, VERIFY_LISTING_ERRORS, VERIFY_UNAPPROVED, VERIFY_BY_HAND = 0, 1, 2, 3, 4
 
 
 class ScopeError(Exception):
@@ -148,18 +158,155 @@ def extract_rows(project: str, path: Path) -> list[str]:
     return sorted(rows)
 
 
-def error_lines(path: Path) -> list[str]:
-    errors = []
+def error_entries(path: Path):
     for entry in log_entries(path):
         if str(entry.get("level", "")).lower() in ("error", "fatal", "panic"):
-            text = " ".join(str(entry.get("msg", "")).split())
-            rtype = entry.get("resource_type") or entry.get("resource") or ""
-            errors.append(f"{rtype}: {text}"[:300] if rtype else text[:300])
+            yield entry
+
+
+def ai_zone(entry: dict) -> tuple[str, str] | None:
+    """(region, zone) when the error names an AI zone, in its message or its error field."""
+    match = AI_ZONE_RE.search(f"{entry.get('msg', '')} {entry.get('error', '')}")
+    return (match.group(1), f"{match.group(1)}-{match.group(2)}") if match else None
+
+
+def gke_ai_regions(path: Path) -> list[str]:
+    """Regions whose whole GKE listing was lost: gcp-nuke drops every cluster of a region on one bad zone."""
+    regions = set()
+    for entry in error_entries(path):
+        hit = ai_zone(entry)
+        if hit and entry.get("resource_type") == "GKECluster":
+            regions.add(hit[0])
+    return sorted(regions)
+
+
+def clusters_in(clusters: list[dict], region: str) -> list[str]:
+    """Names of `gcloud container clusters list` entries in the region or one of its zones."""
+    names = set()
+    for cluster in clusters:
+        location = str(cluster.get("location") or cluster.get("zone") or "")
+        if location == region or location.startswith(f"{region}-"):
+            names.add(f"{cluster.get('name')} ({location})")
+    return sorted(names)
+
+
+def go_duration(value: str) -> timedelta:
+    match = GO_DURATION_RE.fullmatch(value.strip())
+    if not match:
+        raise ScopeError(f"not a Go duration in a GKECluster filter: {value!r}")
+    seconds = sum(float(n) * GO_DURATION_UNITS[u] for n, u in GO_DURATION_PART_RE.findall(match.group(2)))
+    return timedelta(seconds=-seconds if match.group(1) == "-" else seconds)
+
+
+def gke_keep_filters(config: dict, project: str) -> list[dict]:
+    """The project's GKECluster and __global__ keep-filters, its presets' included, as libnuke merges them."""
+    account = (config.get("accounts") or {}).get(project) or {}
+    sources = [account.get("filters") or {}]
+    for preset in account.get("presets") or []:
+        sources.append(((config.get("presets") or {}).get(preset) or {}).get("filters") or {})
+    filters = []
+    for source in sources:
+        for key in ("GKECluster", "__global__"):
+            for item in source.get(key) or []:
+                filters.append({"type": "exact", "value": item} if isinstance(item, str) else dict(item))
+    return filters
+
+
+def cluster_property(cluster: dict, name: str, project: str) -> str:
+    """A GKECluster property as gcp-nuke 1.13 names it; libnuke reads one it does not have as ""."""
+    location = str(cluster.get("location") or cluster.get("zone") or "")
+    zonal = location.count("-") >= 2
+    if name.startswith("label:"):
+        return str((cluster.get("resourceLabels") or {}).get(name[len("label:"):], ""))
+    return {
+        "": str(cluster.get("name") or ""), "Name": str(cluster.get("name") or ""), "Project": project,
+        "Region": location.rsplit("-", 1)[0] if zonal else location, "Zone": location if zonal else "",
+        "Status": str(cluster.get("status") or ""), "CreationTimestamp": str(cluster.get("createTime") or ""),
+    }.get(name, "")
+
+
+def filter_matches(item: dict, value: str, now: datetime) -> bool:
+    """libnuke 1.3's Filter.Match; an unknown type fails the run, as it fails gcp-nuke."""
+    kind, want = str(item.get("type") or "exact"), str(item.get("value") or "")
+    values = [str(v) for v in item.get("values") or []]
+    if kind in ("dateOlderThan", "dateOlderThanNow") and not value:
+        return False
+    checks = {
+        "exact": lambda: value == want, "contains": lambda: want in value,
+        "glob": lambda: fnmatch.fnmatchcase(value, want), "regex": lambda: re.search(want, value) is not None,
+        "prefix": lambda: value.startswith(want), "suffix": lambda: value.endswith(want),
+        "In": lambda: value in values, "NotIn": lambda: value not in values,
+        "dateOlderThan": lambda: parse_time(value) + go_duration(want) > now,
+        "dateOlderThanNow": lambda: now + go_duration(want) > parse_time(value),
+    }
+    if kind not in checks:
+        raise ScopeError(f"unknown filter type in a GKECluster filter: {kind!r}")
+    return checks[kind]()
+
+
+def kept_by_config(cluster: dict, filters: list[dict], project: str, now: datetime) -> bool:
+    """gcp-nuke 1.13 runs libnuke without filter groups: any one filter that matches, after invert, keeps."""
+    for item in filters:
+        matched = filter_matches(item, cluster_property(cluster, str(item.get("property") or ""), project), now)
+        invert = item.get("invert")
+        if invert is True or str(invert).lower() == "true":
+            matched = not matched
+        if matched:
+            return True
+    return False
+
+
+def drop_kept(clusters: list[dict] | None, config: dict | None, project: str, now: datetime) -> list[dict] | None:
+    """The clusters the config does not keep: a kept one is no leftover, so nobody deletes it by hand."""
+    if clusters is None or not config:
+        return clusters
+    filters = gke_keep_filters(config, project)
+    return [c for c in clusters if not kept_by_config(c, filters, project, now)]
+
+
+def classified_errors(path: Path, gke_clusters: list[dict] | None = None) -> list[tuple[str, bool]]:
+    """(line, by_hand) per listing error, minus the AI-zone ones known to hide nothing. → see docs/gcp-nuke.md"""
+    errors = []
+    for entry in error_entries(path):
+        text = " ".join(str(entry.get("msg", "")).split())
+        rtype = entry.get("resource_type") or entry.get("resource") or ""
+        hit = ai_zone(entry)
+        if hit and not rtype and text.startswith("unable to iterate filestore instances"):
+            continue
+        if hit and rtype == "GKECluster" and gke_clusters is not None:
+            names = clusters_in(gke_clusters, hit[0])
+            if not names:
+                continue
+            errors.append((f"GKECluster: gcp-nuke cannot list {hit[0]} past AI zone {hit[1]}; "
+                           f"delete by hand: {', '.join(names)}"[:300], True))
+            continue
+        errors.append((f"{rtype}: {text}"[:300] if rtype else text[:300], False))
     return errors
+
+
+def error_lines(path: Path, gke_clusters: list[dict] | None = None) -> list[str]:
+    return [line for line, _ in classified_errors(path, gke_clusters)]
 
 
 def read_rows(path: Path) -> list[str]:
     return [line.rstrip("\n") for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def read_clusters(path: Path | None, stderr: Path | None = None) -> list[dict] | None:
+    """The gcloud cluster list, or None when there is none to trust: the AI-zone GKE error then stays."""
+    if path is None or not path.is_file():
+        return None
+    if stderr is not None and stderr.is_file():
+        note = stderr.read_text(encoding="utf-8", errors="replace")
+        if GCLOUD_PARTIAL_RE.search(note):
+            print(f"::warning::gcloud's GKE cluster list is partial, so it proves nothing: {' '.join(note.split())[:200]}",
+                  file=sys.stderr)
+            return None
+    try:
+        clusters = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return None
+    return clusters if isinstance(clusters, list) else None
 
 
 def unapproved_rows(approved: list[str], project: str, path: Path) -> list[str]:
@@ -167,11 +314,15 @@ def unapproved_rows(approved: list[str], project: str, path: Path) -> list[str]:
     return [row for row in extract_rows(project, path) if row not in ok]
 
 
-def verify(approved: list[str], project: str, path: Path) -> tuple[int, list[str]]:
-    """(exit code, lines): listing errors are retryable, unapproved rows are not."""
-    errors = error_lines(path)
+def verify(approved: list[str], project: str, path: Path,
+           gke_clusters: list[dict] | None = None) -> tuple[int, list[str]]:
+    """(exit code, lines): listing errors are retryable; a cluster to delete by hand and unapproved rows are not."""
+    errors = classified_errors(path, gke_clusters)
+    by_hand = [line for line, manual in errors if manual]
+    if by_hand:
+        return VERIFY_BY_HAND, by_hand
     if errors:
-        return VERIFY_LISTING_ERRORS, errors
+        return VERIFY_LISTING_ERRORS, [line for line, _ in errors]
     try:
         extra = unapproved_rows(approved, project, path)
     except ScopeError as err:
@@ -277,6 +428,12 @@ def sweep_approved(approved: list[str], projects: list[dict], folder: str, prote
     return sorted(p for p in set(planned) if p in active)
 
 
+def gke_clusters(args: argparse.Namespace) -> list[dict] | None:
+    config = json.loads(args.config_json.read_text(encoding="utf-8")) if args.config_json else None
+    return drop_kept(read_clusters(args.gke_clusters_json, args.gke_clusters_stderr), config, args.project,
+                     datetime.now(timezone.utc))
+
+
 def flag(value: str) -> bool:
     return value.strip().lower() == "true"
 
@@ -297,14 +454,26 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901
     p.add_argument("--prod-projects", default="")
     p.add_argument("--app-configured", default="false")
 
+    gke_help = "`gcloud container clusters list --format=json` of the project; without it AI-zone GKE errors stay"
     for name in ("extract", "unapproved", "verify"):
         p = sub.add_parser(name)
         p.add_argument("--project", required=True)
         p.add_argument("--log", type=Path, required=True)
         if name != "extract":
             p.add_argument("--approved", type=Path, required=True)
+        if name == "verify":
+            p.add_argument("--gke-clusters-json", type=Path, help=gke_help)
+            p.add_argument("--gke-clusters-stderr", type=Path, help="that command's stderr, to catch a partial list")
+            p.add_argument("--config-json", type=Path, help="the gcp-nuke config, whose GKECluster filters keep clusters")
 
     p = sub.add_parser("errors")
+    p.add_argument("--log", type=Path, required=True)
+    p.add_argument("--gke-clusters-json", type=Path, help=gke_help)
+    p.add_argument("--gke-clusters-stderr", type=Path, help="that command's stderr, to catch a partial list")
+    p.add_argument("--config-json", type=Path, help="the gcp-nuke config, whose GKECluster filters keep clusters")
+    p.add_argument("--project", default="")
+
+    p = sub.add_parser("gke-ai-regions")
     p.add_argument("--log", type=Path, required=True)
 
     p = sub.add_parser("types")
@@ -340,11 +509,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901
         elif args.command == "extract":
             out = extract_rows(args.project, args.log)
         elif args.command == "errors":
-            out = error_lines(args.log)
+            out = error_lines(args.log, gke_clusters(args))
+        elif args.command == "gke-ai-regions":
+            out = gke_ai_regions(args.log)
         elif args.command == "unapproved":
             out = unapproved_rows(read_rows(args.approved), args.project, args.log)
         elif args.command == "verify":
-            code, lines = verify(read_rows(args.approved), args.project, args.log)
+            code, lines = verify(read_rows(args.approved), args.project, args.log, gke_clusters(args))
             for line in lines:
                 print(line)
             return code

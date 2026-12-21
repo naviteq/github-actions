@@ -97,7 +97,7 @@ outputs:
     description: "true when a google environment's expose preset gets public load balancers, empty elsewhere"
     value: ${{ steps.facts.outputs.public_endpoints }}
   predestroy_pvc_cleanup:
-    description: "true when a google environment deletes its claims' disks on teardown, empty elsewhere"
+    description: "true when an OKE, EKS or google environment deletes its claims' volumes on teardown, empty for ECS"
     value: ${{ steps.facts.outputs.predestroy_pvc_cleanup }}
   predestroy_lb_cleanup:
     description: "true when a google environment runs the pre-destroy cleanup hook, empty elsewhere"
@@ -105,12 +105,15 @@ outputs:
   state_bucket:
     description: The GCS bucket a google environment keeps its state in, empty elsewhere
     value: ${{ steps.facts.outputs.state_bucket }}
+  pods_cidr:
+    description: The pods secondary range of a google environment, empty elsewhere
+    value: ${{ steps.facts.outputs.pods_cidr }}
 
 runs:
   using: composite
   steps:
     - name: Ensure yq
-      uses: naviteq/github-actions/.github/actions/ensure-tool@b99510f39fa2752631b9b81d779485533dffa6d7
+      uses: naviteq/github-actions/.github/actions/ensure-tool@9ad2b12f8805c1b31dd9a8569868f036340de719
       with:
         tool: yq
         version: 4.54.1

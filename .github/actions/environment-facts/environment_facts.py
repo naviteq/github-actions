@@ -29,7 +29,7 @@ SUBNET = re.compile(r'^\s*(?P<key>\w+)\s*=\s*"(?P<value>[^"]*)"')
 CIDRSUBNET = re.compile(r"^\$\{cidrsubnet\(local\.oci_oke_vcn_cidr,\s*(?P<newbits>\d+),\s*(?P<netnum>\d+)\)\}$")
 NO_PRIVATE_ENDPOINTS = {"private_dns": "false", "dns_listener_cidr": "", "load_balancer_cidr": ""}
 NO_GOOGLE = {"project_id": "", "gke_mode": "", "cluster_prevent_destroy": "", "public_endpoints": "",
-             "predestroy_pvc_cleanup": "", "predestroy_lb_cleanup": "", "state_bucket": ""}
+             "predestroy_pvc_cleanup": "", "predestroy_lb_cleanup": "", "state_bucket": "", "pods_cidr": ""}
 
 SOURCE_ITEM = re.compile(r'^(?P<indent> *)- +repoURL:')
 VALUES_REF = re.compile(r'^\s*ref: +values\s*$')
@@ -165,6 +165,7 @@ def _oci(variables: dict) -> dict[str, str]:
         "compartment_ocid": variables.get("compartmentOcid", ""),
         "parent_compartment_ocid": variables.get("parentCompartmentOcid", ""),
         "network_cidr": variables.get("vcnCidr", ""),
+        "predestroy_pvc_cleanup": "true" if _flag(variables, "predestroyPvcCleanupEnabled", absent=False) else "false",
     }
 
 
@@ -189,6 +190,7 @@ def _aws(variables: dict) -> dict[str, str]:
         "parent_compartment_ocid": "",
         # The range a tailnet grant has to cover to reach the cluster.
         "network_cidr": variables.get("vpcCidr", ""),
+        "predestroy_pvc_cleanup": "true" if _flag(variables, "predestroyPvcCleanupEnabled", absent=False) else "false",
     }
 
 
@@ -212,12 +214,14 @@ def _ecs(variables: dict) -> dict[str, str]:
 
 
 def _google(variables: dict) -> dict[str, str]:
-    """The API is reached through the GKE DNS endpoint, never the tailnet. → docs/validate-gke.md"""
+    """The API is reached through the GKE DNS endpoint, or its internal IP when private. → docs/validate-gke.md"""
+    # Unlike EKS and OKE, the template defaults the API to public.
+    public = _flag(variables, "controlPlaneIsPublic", absent=True)
     return {
         "home_region": variables["region"],
         "kube_endpoint": "",
-        "needs_tailnet": "false",
-        # The template defaults the subnet router on; it serves workloads, not the API.
+        "needs_tailnet": "false" if public else "true",
+        # The template defaults the subnet router on; it serves workloads, and a private API.
         "tailscale_enabled": "true" if _flag(variables, "tailscaleEnabled", absent=True) else "false",
         # Read from the cluster after the apply: the var-file usually says `latest`.
         "kubernetes_version": "",
@@ -227,6 +231,8 @@ def _google(variables: dict) -> dict[str, str]:
         "compartment_ocid": "",
         "parent_compartment_ocid": "",
         "network_cidr": variables.get("subnetCidr", ""),
+        # The subnet router advertises it beside the node subnet; the services range is never routed.
+        "pods_cidr": variables.get("podsCidr", ""),
         # The template keeps a stale projectId it ignores when it creates the project.
         "project_id": "" if _flag(variables, "createProject", absent=True) else variables.get("projectId", ""),
         "gke_mode": variables.get("gkeMode") or "standard",

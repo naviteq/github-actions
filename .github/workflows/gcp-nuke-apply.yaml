@@ -204,7 +204,7 @@ jobs:
       - name: Locate the scope helper
         id: scope
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: naviteq/github-actions/.github/actions/gcp-nuke-scope@b99510f39fa2752631b9b81d779485533dffa6d7
+        uses: naviteq/github-actions/.github/actions/gcp-nuke-scope@9ad2b12f8805c1b31dd9a8569868f036340de719
 
       - name: Re-resolve targets and production guard
         if: ${{ steps.pause.outputs.skip != 'true' }}
@@ -408,7 +408,7 @@ jobs:
 
       - name: Ensure gcp-nuke
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: naviteq/github-actions/.github/actions/ensure-tool@b99510f39fa2752631b9b81d779485533dffa6d7
+        uses: naviteq/github-actions/.github/actions/ensure-tool@9ad2b12f8805c1b31dd9a8569868f036340de719
         with:
           tool: gcp-nuke
           version: ${{ inputs.gcp_nuke_version }}
@@ -502,14 +502,33 @@ jobs:
                 verdict="the check dry run exited ${check_rc}"
                 verify_rc=1
               else
-                found="$(python3 "${SCOPE}" verify --approved "${approved}" --project "${project}" --log check.json)"
-                verify_rc=$?
-                case "${verify_rc}" in
-                  0) ;;
-                  2) verdict="gcp-nuke could not list $(paste -sd ';' <<< "${found}")" ;;
-                  3) verdict="$(wc -l <<< "${found}" | tr -d ' ') resource(s) are not in the approved plan: $(awk -F'\t' '{ printf "%s%s %s (%s)", (NR > 1 ? ", " : ""), $3, $4, $2 }' <<< "${found}")" ;;
-                  *) verdict="the check scan is unreadable: ${found}" ;;
-                esac
+                gke_args=()
+                # Same AI-zone cross-check as the plan's scan. → see docs/gcp-nuke.md
+                if [[ -n "$(python3 "${SCOPE}" gke-ai-regions --log check.json)" ]]; then
+                  # No retry brings gcloud back, so refuse at once, as verify's exit 4 does.
+                  if ! command -v gcloud > /dev/null 2>&1; then
+                    verdict="gcloud is not on PATH, so the GKE listing gcp-nuke lost in ${project} cannot be cross-checked"
+                    verify_rc=4
+                  elif gcloud container clusters list --project "${project}" --format=json --quiet \
+                    > check-gke.json 2> check-gke.err; then
+                    gke_args=(--gke-clusters-json check-gke.json --gke-clusters-stderr check-gke.err
+                      --config-json "${RUNNER_TEMP}/gcp-nuke-config.json")
+                  else
+                    echo "::warning::gcloud could not list the GKE clusters of ${project}; its AI-zone listing error stays."
+                  fi
+                fi
+                if [[ -z "${verdict}" ]]; then
+                  found="$(python3 "${SCOPE}" verify --approved "${approved}" --project "${project}" --log check.json \
+                    ${gke_args[@]+"${gke_args[@]}"})"
+                  verify_rc=$?
+                  case "${verify_rc}" in
+                    0) ;;
+                    2) verdict="gcp-nuke could not list $(paste -sd ';' <<< "${found}")" ;;
+                    4) verdict="$(paste -sd ';' <<< "${found}")" ;;
+                    3) verdict="$(wc -l <<< "${found}" | tr -d ' ') resource(s) are not in the approved plan: $(awk -F'\t' '{ printf "%s%s %s (%s)", (NR > 1 ? ", " : ""), $3, $4, $2 }' <<< "${found}")" ;;
+                    *) verdict="the check scan is unreadable: ${found}" ;;
+                  esac
+                fi
               fi
               echo "::endgroup::"
               if [[ -n "${verdict}" ]]; then
