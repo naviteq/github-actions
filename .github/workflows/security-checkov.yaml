@@ -377,7 +377,7 @@ jobs:
       # Native CLI, not bridgecrewio/checkov-action: that one pulls a 188 MB image per job → see docs/security-scan.md
       - name: Set up Checkov
         if: ${{ inputs.full_scan || steps.resolved.outputs.has_changes == 'true' }}
-        uses: naviteq/github-actions/.github/actions/setup-checkov@9ad2b12f8805c1b31dd9a8569868f036340de719
+        uses: naviteq/github-actions/.github/actions/setup-checkov@ccb74b27d868e65fac854a029c61a351f82b4880
         with:
           version: ${{ inputs.checkov_version }}
 
@@ -427,7 +427,7 @@ jobs:
       # Memory tracks one directory, not the whole tree → see docs/security-scan.md
       - name: Run Checkov per top-level directory
         if: ${{ inputs.full_scan && inputs.full_scan_per_directory }}
-        uses: naviteq/github-actions/.github/actions/checkov-per-directory@9ad2b12f8805c1b31dd9a8569868f036340de719
+        uses: naviteq/github-actions/.github/actions/checkov-per-directory@ccb74b27d868e65fac854a029c61a351f82b4880
         with:
           directory: ${{ env.CHECKOV_DIRECTORY }}
           arguments: ${{ steps.checkov.outputs.args }}

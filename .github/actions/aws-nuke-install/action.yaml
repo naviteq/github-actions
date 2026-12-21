@@ -35,7 +35,7 @@ runs:
 
     - name: Ensure aws-nuke
       id: ensure
-      uses: naviteq/github-actions/.github/actions/ensure-tool@9ad2b12f8805c1b31dd9a8569868f036340de719
+      uses: naviteq/github-actions/.github/actions/ensure-tool@ccb74b27d868e65fac854a029c61a351f82b4880
       with:
         tool: aws-nuke
         version: ${{ inputs.version }}
