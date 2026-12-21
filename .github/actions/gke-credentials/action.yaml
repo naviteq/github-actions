@@ -1,8 +1,8 @@
 ---
 name: GKE credentials
 description: >-
-  Write a kubeconfig for a GKE cluster that reaches the control plane through its
-  DNS endpoint and authenticates through gke-gcloud-auth-plugin, so the token
+  Write a kubeconfig for a GKE cluster that reaches the control plane through its DNS
+  endpoint, or its internal IP, and authenticates through gke-gcloud-auth-plugin, so the token
   refreshes for as long as the job runs. Needs configure-google-credentials first.
   → see docs/gke-credentials.md
 
@@ -10,6 +10,10 @@ inputs:
   cluster_id:
     description: The cluster's resource ID, projects/<project>/locations/<location>/clusters/<name> — the gke unit's cluster_id output.
     required: true
+  internal_ip:
+    description: "true to connect to the control plane's internal IP, for a cluster whose API is private; the runner must be able to reach it"
+    required: false
+    default: "false"
 
 outputs:
   kubeconfig:
@@ -66,10 +70,13 @@ runs:
         PROJECT_ID: ${{ steps.parse.outputs.project_id }}
         LOCATION: ${{ steps.parse.outputs.location }}
         CLUSTER_NAME: ${{ steps.parse.outputs.cluster_name }}
+        INTERNAL_IP: ${{ inputs.internal_ip }}
       run: |
         set -euo pipefail
+        endpoint="--dns-endpoint"
+        [ "${INTERNAL_IP}" = "true" ] && endpoint="--internal-ip"
         kubeconfig="${RUNNER_TEMP}/gke-kubeconfig-${CLUSTER_NAME}"
         KUBECONFIG="${kubeconfig}" gcloud container clusters get-credentials "${CLUSTER_NAME}" \
-          --project "${PROJECT_ID}" --location "${LOCATION}" --dns-endpoint
+          --project "${PROJECT_ID}" --location "${LOCATION}" "${endpoint}"
         echo "KUBECONFIG=${kubeconfig}" >> "$GITHUB_ENV"
         echo "kubeconfig_path=${kubeconfig}" >> "$GITHUB_OUTPUT"

@@ -152,7 +152,7 @@ jobs:
       - name: Locate the scope helper
         id: scope
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: naviteq/github-actions/.github/actions/gcp-nuke-scope@b99510f39fa2752631b9b81d779485533dffa6d7
+        uses: naviteq/github-actions/.github/actions/gcp-nuke-scope@dadb84fa7ee7435e84630c2576c56c8830c2afff
 
       - name: Resolve targets and production guard
         id: targets
@@ -271,7 +271,7 @@ jobs:
 
       - name: Ensure gcp-nuke
         if: ${{ steps.pause.outputs.skip != 'true' }}
-        uses: naviteq/github-actions/.github/actions/ensure-tool@b99510f39fa2752631b9b81d779485533dffa6d7
+        uses: naviteq/github-actions/.github/actions/ensure-tool@dadb84fa7ee7435e84630c2576c56c8830c2afff
         with:
           tool: gcp-nuke
           version: ${{ inputs.gcp_nuke_version }}
@@ -333,7 +333,21 @@ jobs:
             if ! python3 "${SCOPE}" extract --project "${project}" --log "scans/${project}.json" >> resource-set.unsorted; then
               failed+=("${project}")
             fi
-            python3 "${SCOPE}" errors --log "scans/${project}.json" | sed "s|^|${project}: |" >> scan-errors.txt
+            gke_args=()
+            if [[ -n "$(python3 "${SCOPE}" gke-ai-regions --log "scans/${project}.json")" ]]; then
+              # An AI zone costs gcp-nuke the region's whole GKE listing; gcloud says if it hid a cluster. → see docs/gcp-nuke.md
+              if ! command -v gcloud > /dev/null 2>&1; then
+                echo "::error::gcloud is not on PATH, so the GKE listing gcp-nuke lost in ${project} cannot be cross-checked. Use a runner image that bakes the Google Cloud CLI." >&2
+              elif gcloud container clusters list --project "${project}" --format=json --quiet \
+                > "scans/${project}-gke.json" 2> "scans/${project}-gke.err"; then
+                gke_args=(--gke-clusters-json "scans/${project}-gke.json" --gke-clusters-stderr "scans/${project}-gke.err"
+                  --config-json "${RUNNER_TEMP}/gcp-nuke-config.json" --project "${project}")
+              else
+                echo "::warning::gcloud could not list the GKE clusters of ${project}; its AI-zone listing error stays."
+              fi
+            fi
+            python3 "${SCOPE}" errors --log "scans/${project}.json" ${gke_args[@]+"${gke_args[@]}"} \
+              | sed "s|^|${project}: |" >> scan-errors.txt
             echo "::endgroup::"
           done < targets.txt
           while IFS= read -r line; do
