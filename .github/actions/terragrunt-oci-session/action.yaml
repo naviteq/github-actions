@@ -61,10 +61,10 @@ runs:
         fi
 
     - name: Install the OCI CLI
-      uses: naviteq/github-actions/.github/actions/setup-oci-cli@ff1876915fe3d5af4fb30945deb77202770de66a
+      uses: naviteq/github-actions/.github/actions/setup-oci-cli@4f147ea8009622c095b8d51a039f77fedb0f8a32
 
     - name: Configure OCI credentials
-      uses: naviteq/github-actions/.github/actions/configure-oci-credentials@ff1876915fe3d5af4fb30945deb77202770de66a
+      uses: naviteq/github-actions/.github/actions/configure-oci-credentials@4f147ea8009622c095b8d51a039f77fedb0f8a32
       with:
         region: ${{ inputs.region }}
         auth_method: github-oidc
