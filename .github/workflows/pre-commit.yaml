@@ -113,7 +113,7 @@ jobs:
       # No setup-python: a baked pre-commit runs on the image's own Python. → docs/pre-commit.md
       - name: Ensure pre-commit ${{ inputs.pre_commit_version }}
         id: ensure
-        uses: naviteq/github-actions/.github/actions/ensure-tool@467fd59fab287f9e875032f474d58298ea956932
+        uses: naviteq/github-actions/.github/actions/ensure-tool@b842a724701e9b8679793fdd69931882e0fd8554
         with:
           tool: pre-commit
           version: ${{ inputs.pre_commit_version }}
