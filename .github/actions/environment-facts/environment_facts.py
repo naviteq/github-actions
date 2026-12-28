@@ -28,8 +28,9 @@ SUBNET_CIDRS = re.compile(r"^\s*subnet_cidrs\s*=\s*\{\s*$", re.MULTILINE)
 SUBNET = re.compile(r'^\s*(?P<key>\w+)\s*=\s*"(?P<value>[^"]*)"')
 CIDRSUBNET = re.compile(r"^\$\{cidrsubnet\(local\.oci_oke_vcn_cidr,\s*(?P<newbits>\d+),\s*(?P<netnum>\d+)\)\}$")
 NO_PRIVATE_ENDPOINTS = {"private_dns": "false", "dns_listener_cidr": "", "load_balancer_cidr": ""}
-NO_GOOGLE = {"project_id": "", "gke_mode": "", "cluster_prevent_destroy": "", "public_endpoints": "",
-             "predestroy_pvc_cleanup": "", "predestroy_lb_cleanup": "", "state_bucket": "", "pods_cidr": ""}
+NO_GOOGLE = {"project_id": "", "gke_mode": "", "cluster_prevent_destroy": "", "vpc_prevent_destroy": "",
+             "public_endpoints": "", "predestroy_pvc_cleanup": "", "predestroy_lb_cleanup": "", "state_bucket": "",
+             "pods_cidr": ""}
 
 SOURCE_ITEM = re.compile(r'^(?P<indent> *)- +repoURL:')
 VALUES_REF = re.compile(r'^\s*ref: +values\s*$')
@@ -238,6 +239,9 @@ def _google(variables: dict) -> dict[str, str]:
         "gke_mode": variables.get("gkeMode") or "standard",
         # run --all destroy keeps a prevent_destroy unit and its dependencies standing.
         "cluster_prevent_destroy": "true" if _flag(variables, "clusterPreventDestroy", absent=True) else "false",
+        # Only production keeps its VPC, NAT address and router, and vpcPreventDestroy: false lets go of them.
+        "vpc_prevent_destroy": "true" if variables.get("tier") == "production"
+        and _flag(variables, "vpcPreventDestroy", absent=True) else "false",
         # Internal load balancers only, which a runner off the tailnet cannot probe.
         "public_endpoints": "true" if _flag(variables, "publicEndpoints", absent=False) else "false",
         # Off by default, and then the claims' disks outlive the destroy.
