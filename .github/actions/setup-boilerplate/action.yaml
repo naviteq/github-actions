@@ -20,7 +20,7 @@ runs:
   steps:
     # → see docs/setup-boilerplate.md
     - name: Ensure boilerplate ${{ inputs.version }}
-      uses: naviteq/github-actions/.github/actions/ensure-tool@ba5bf3a0b3dd43be878b603894f51d209a73ed80
+      uses: naviteq/github-actions/.github/actions/ensure-tool@d95f24b0401acd3f83131b63c892a920147a4b4e
       with:
         tool: boilerplate
         version: ${{ inputs.version }}

@@ -172,7 +172,7 @@ jobs:
       # → docs/terragrunt-plan.md#config-file
       - name: Read the config file
         id: config
-        uses: naviteq/github-actions/.github/actions/terragrunt-config@ba5bf3a0b3dd43be878b603894f51d209a73ed80
+        uses: naviteq/github-actions/.github/actions/terragrunt-config@d95f24b0401acd3f83131b63c892a920147a4b4e
         with:
           config_file: ${{ inputs.config_file }}
           mode: plan
@@ -202,7 +202,7 @@ jobs:
           done
 
       - name: Install Terragrunt and the engine
-        uses: naviteq/github-actions/.github/actions/setup-terragrunt@ba5bf3a0b3dd43be878b603894f51d209a73ed80
+        uses: naviteq/github-actions/.github/actions/setup-terragrunt@d95f24b0401acd3f83131b63c892a920147a4b4e
         with:
           engine: ${{ inputs.engine }}
           terragrunt_version: ${{ inputs.terragrunt_version }}
@@ -229,7 +229,7 @@ jobs:
 
       - name: Resolve the registry token
         if: env.HAS_REGISTRY_AUTH == 'true'
-        uses: naviteq/github-actions/.github/actions/registry-token@ba5bf3a0b3dd43be878b603894f51d209a73ed80
+        uses: naviteq/github-actions/.github/actions/registry-token@d95f24b0401acd3f83131b63c892a920147a4b4e
         with:
           token: ${{ secrets.runestra_registry_token }}
           client_id: ${{ secrets.runestra_client_id }}
@@ -287,7 +287,7 @@ jobs:
 
       - name: Ensure tflint
         if: inputs.tflint
-        uses: naviteq/github-actions/.github/actions/ensure-tool@ba5bf3a0b3dd43be878b603894f51d209a73ed80
+        uses: naviteq/github-actions/.github/actions/ensure-tool@d95f24b0401acd3f83131b63c892a920147a4b4e
         with:
           tool: tflint
           version: ${{ steps.tflint-version.outputs.version }}
@@ -353,7 +353,7 @@ jobs:
         id: units
         if: inputs.validate_inputs
         continue-on-error: true
-        uses: naviteq/github-actions/.github/actions/terragrunt-select-units@ba5bf3a0b3dd43be878b603894f51d209a73ed80
+        uses: naviteq/github-actions/.github/actions/terragrunt-select-units@d95f24b0401acd3f83131b63c892a920147a4b4e
         with:
           working_directory: ${{ inputs.working_directory }}
           filter: ${{ inputs.filter }}
@@ -363,7 +363,7 @@ jobs:
       - name: Restore the module sources
         id: module-cache
         if: inputs.validate_inputs && inputs.module_cache
-        uses: naviteq/github-actions/.github/actions/terragrunt-module-cache@ba5bf3a0b3dd43be878b603894f51d209a73ed80
+        uses: naviteq/github-actions/.github/actions/terragrunt-module-cache@d95f24b0401acd3f83131b63c892a920147a4b4e
         with:
           mode: restore
           working_directory: ${{ inputs.working_directory }}
@@ -399,7 +399,7 @@ jobs:
         if: >-
           inputs.validate_inputs && inputs.module_cache && env.SAVE_CACHE == 'true'
           && steps.module-cache.outputs.cache_hit != 'true'
-        uses: naviteq/github-actions/.github/actions/terragrunt-module-cache@ba5bf3a0b3dd43be878b603894f51d209a73ed80
+        uses: naviteq/github-actions/.github/actions/terragrunt-module-cache@d95f24b0401acd3f83131b63c892a920147a4b4e
         with:
           mode: save
           working_directory: ${{ inputs.working_directory }}
