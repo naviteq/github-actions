@@ -23,41 +23,62 @@ jobs:
     runs-on: ${{ startsWith(inputs.runner, '[') && fromJSON(inputs.runner) || (inputs.runner != '' && inputs.runner || (vars.DEFAULT_ORG_RUNNER || 'ubuntu-24.04')) }}
     permissions:
       contents: read
-      checks: write
-      pull-requests: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # On PATH before raven-actions/actionlint, so it skips its unpinned pipx and sudo apt installs. → see docs/actionlint.md
+      # actionlint finds pyflakes and shellcheck on PATH, so they are ensured first. → see docs/actionlint.md
       - name: Ensure pyflakes
-        uses: naviteq/github-actions/.github/actions/ensure-tool@b842a724701e9b8679793fdd69931882e0fd8554
+        uses: naviteq/github-actions/.github/actions/ensure-tool@b6630786f343b97e4ad2abf60d0a04de9a3f8435
         with:
           tool: pyflakes
           version: 4.0.3
 
       - name: Ensure shellcheck
-        uses: naviteq/github-actions/.github/actions/ensure-tool@b842a724701e9b8679793fdd69931882e0fd8554
+        uses: naviteq/github-actions/.github/actions/ensure-tool@b6630786f343b97e4ad2abf60d0a04de9a3f8435
         with:
           tool: shellcheck
           version: 0.12.0
 
-      - name: Run actionlint with reviewdog
-        uses: reviewdog/action-actionlint@21b0d2b49e827194ccb5d015624c00b5a84c093b # v1.85.0
+      - name: Ensure actionlint
+        uses: naviteq/github-actions/.github/actions/ensure-tool@b6630786f343b97e4ad2abf60d0a04de9a3f8435
         with:
-          reporter: github-pr-check
-          fail_level: any
-          filter_mode: nofilter
-          actionlint_flags: "-config-file .github/actionlint.yaml"
+          tool: actionlint
+          # renovate: datasource=github-releases depName=rhysd/actionlint
+          version: 1.7.12
 
       - name: Run actionlint on workflows
-        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2
-        with:
-          version: 1.7.12
-          matcher: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "::group::Register the actionlint problem matcher"
+          matcher="${RUNNER_TEMP}/actionlint-matcher.json"
+          cat > "${matcher}" <<'JSON'
+          {"problemMatcher": [{"owner": "actionlint", "pattern": [{
+            "regexp": "^(.+?):(\\d+):(\\d+): (.+) \\[(.+?)\\]$",
+            "file": 1, "line": 2, "column": 3, "message": 4, "code": 5}]}]}
+          JSON
+          echo "::add-matcher::${matcher}"
+          echo "::endgroup::"
+
+          # Annotations stop at 10 errors per step; the summary keeps every finding. → see docs/actionlint.md
+          echo "::group::Lint workflows"
+          status=0
+          actionlint -no-color | tee "${RUNNER_TEMP}/actionlint.txt" || status=$?
+          echo "::endgroup::"
+          if [ "${status}" -ne 0 ]; then
+            {
+              echo '### actionlint findings'
+              echo
+              echo '````text'
+              cat "${RUNNER_TEMP}/actionlint.txt"
+              echo '````'
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+          exit "${status}"
 
       - name: Validate local actions
         if: ${{ always() }}
-        uses: naviteq/github-actions/.github/actions/action-lint@b842a724701e9b8679793fdd69931882e0fd8554
+        uses: naviteq/github-actions/.github/actions/action-lint@b6630786f343b97e4ad2abf60d0a04de9a3f8435
         with:
           actions: .github/actions/*/action.y*ml

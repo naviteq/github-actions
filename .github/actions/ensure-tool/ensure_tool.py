@@ -211,6 +211,12 @@ RECIPES: dict[str, Recipe] = {
         checksum_format="github-digest",
         arch={"amd64": "x86_64", "arm64": "aarch64"},
     ),
+    "actionlint": Recipe(
+        probe=("actionlint", "--version"),
+        pattern=rf"^{SEMVER}$",
+        url=f"{GH}/rhysd/actionlint/releases/download/v{{version}}/actionlint_{{version}}_linux_{{arch}}.tar.gz",
+        checksums=f"{GH}/rhysd/actionlint/releases/download/v{{version}}/actionlint_{{version}}_checksums.txt",
+    ),
     "oci-cli": Recipe(
         probe=("oci", "--version"),
         pattern=rf"^{SEMVER}",
@@ -374,49 +380,145 @@ def place(src: Path, name: str) -> Path:
     return target
 
 
+def fetch_verified(tool: str, recipe: Recipe, version: str, work: Path) -> Path:
+    """Download the release asset into work and fail unless its SHA-256 matches the published one."""
+    arch = asset_arch(recipe, os.environ.get("RUNNER_ARCH", ""))
+    url = render(recipe.url, version, arch)
+    asset = url.rsplit("/", 1)[1]
+    expected = pinned_sha256(tool, recipe, version, arch) if recipe.digests else ""
+    curl(url, work / asset)
+    if not expected:
+        sums = work / "checksums"
+        curl(render(recipe.checksums, version, arch), sums)
+        order = ""
+        if recipe.checksums_order:
+            curl(render(recipe.checksums_order, version, arch), work / "order")
+            order = (work / "order").read_text()
+        expected = expected_sha256(recipe.checksum_format, sums.read_text(), asset, order)
+    actual = sha256(work / asset)
+    if actual != expected:
+        raise EnsureError(f"checksum mismatch for {asset}: expected {expected}, got {actual}")
+    print(f"Verified SHA-256 of {asset}", flush=True)
+    return work / asset
+
+
 def install_download(tool: str, recipe: Recipe, version: str) -> None:
     if os.environ.get("RUNNER_OS", "Linux") != "Linux":
         raise EnsureError(f"installing is supported on Linux runners only (got {os.environ['RUNNER_OS']})")
     arch = asset_arch(recipe, os.environ.get("RUNNER_ARCH", ""))
-    url = render(recipe.url, version, arch)
-    asset = url.rsplit("/", 1)[1]
     binary = recipe.binary or tool
     member = render(recipe.member, version, arch) if recipe.member else binary
-    expected = pinned_sha256(tool, recipe, version, arch) if recipe.digests else ""
     state_dir().mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=state_dir()) as tmp:
         work = Path(tmp)
-        curl(url, work / asset)
-        if not expected:
-            sums = work / "checksums"
-            curl(render(recipe.checksums, version, arch), sums)
-            order = ""
-            if recipe.checksums_order:
-                curl(render(recipe.checksums_order, version, arch), work / "order")
-                order = (work / "order").read_text()
-            expected = expected_sha256(recipe.checksum_format, sums.read_text(), asset, order)
-        actual = sha256(work / asset)
-        if actual != expected:
-            raise EnsureError(f"checksum mismatch for {asset}: expected {expected}, got {actual}")
-        print(f"Verified SHA-256 of {asset}", flush=True)
-        if asset.endswith((".tar.gz", ".zip")):
-            extract(work / asset, member, work / binary)
+        archive = fetch_verified(tool, recipe, version, work)
+        if archive.name.endswith((".tar.gz", ".zip")):
+            extract(archive, member, work / binary)
             src = work / binary
         else:
-            src = work / asset
+            src = archive
         place(src, binary)
         if tool == "ct":
-            install_ct_config(work / asset, version)
+            install_ct_config(archive, version)
+
+
+CT_CONFIG = ("chart_schema.yaml", "lintconf.yaml")
+CT_CONFIG_OWN = "ENSURE_TOOL_CT_CONFIG_DIR"
+
+
+CT_CONFIG_KEYS = {"chart_schema.yaml": "chart-yaml-schema", "lintconf.yaml": "lint-conf"}
+CT_YAML = ("ct.yaml", "ct.yml", "ct.json", "ct.toml")
+CT_SYSTEM_DIRS = ("~/.ct", "/usr/local/etc/ct", "/etc/ct")
+
+
+def ct_search_dirs() -> tuple[Path, list[Path]]:
+    """ct's own config search, which CT_CONFIG_DIR replaces; . is where the caller's ct steps run."""
+    root = Path(os.environ.get("GITHUB_WORKSPACE") or os.getcwd())
+    cwd = root / os.environ.get("ENSURE_TOOL_CT_WORKING_DIRECTORY", "")
+    if not cwd.is_dir():
+        raise EnsureError(f"ct_working_directory {cwd} is not a directory; run the action after actions/checkout")
+    return cwd, [cwd, cwd / ".ct", *(Path(d).expanduser() for d in CT_SYSTEM_DIRS)]
+
+
+def shown(path: Path, cwd: Path) -> Path:
+    return path.relative_to(cwd) if path.is_relative_to(cwd) else path
+
+
+def ct_config_preset() -> bool:
+    """A CT_CONFIG_DIR the caller set, or a repo's own config, wins over the released defaults."""
+    preset = os.environ.get("CT_CONFIG_DIR", "")
+    if preset and preset != os.environ.get(CT_CONFIG_OWN, ""):
+        print(f"ct: CT_CONFIG_DIR is already {preset}; leaving it", flush=True)
+        return True
+    cwd, dirs = ct_search_dirs()
+    found = [f for n in CT_CONFIG for f in [next((d / n for d in dirs if (d / n).is_file()), None)] if f]
+    if not found:
+        return False
+    listed = ", ".join(str(shown(f, cwd)) for f in found)
+    if os.environ.get("CT_CONFIG_DIR"):
+        # GITHUB_ENV cannot unset this action's earlier export, and ct treats an empty value as set.
+        homes = sorted({f.parent for f in found})
+        if len(homes) > 1:
+            raise EnsureError(f"ct: an earlier step exported CT_CONFIG_DIR, which cannot be unset, and the repo's"
+                              f" config is split across {', '.join(map(str, homes))}; keep it in one directory")
+        print(f"ct: found {listed}; pointing the earlier step's CT_CONFIG_DIR there", flush=True)
+        export_ct_config(homes[0])
+    else:
+        print(f"ct: found {listed}, which ct reads only without CT_CONFIG_DIR; not exporting it", flush=True)
+    for name in sorted(set(CT_CONFIG) - {f.name for f in found}):
+        print(f"::warning title=ensure-tool::ct: there is no {name} beside that config, and ct finds no"
+              f" default there; name {CT_CONFIG_KEYS[name]} in ct.yaml", flush=True)
+    return True
 
 
 def install_ct_config(archive: Path, version: str) -> None:
     """ct reads chart_schema.yaml and lintconf.yaml from CT_CONFIG_DIR, as chart-testing-action sets it."""
+    if ct_config_preset():
+        return
     etc = state_dir() / f"ct-{version}" / "etc"
     etc.mkdir(parents=True, exist_ok=True)
-    for name in ("chart_schema.yaml", "lintconf.yaml"):
+    for name in CT_CONFIG:
         extract(archive, name, etc / name)
-    export("GITHUB_ENV", f"CT_CONFIG_DIR={etc}")
-    os.environ["CT_CONFIG_DIR"] = str(etc)
+    export_ct_config(etc)
+
+
+def export_ct_config(etc: Path) -> None:
+    for name in ("CT_CONFIG_DIR", CT_CONFIG_OWN):
+        export("GITHUB_ENV", f"{name}={etc}")
+        os.environ[name] = str(etc)
+    cwd, dirs = ct_search_dirs()
+    for found in (d / n for d in dirs if d != etc for n in CT_YAML if (d / n).is_file()):
+        rel = shown(found, cwd)
+        print(f"::warning title=ensure-tool::ct: with CT_CONFIG_DIR set, ct reads {rel} only through --config;"
+              f" pass --config {rel} unless the job already does", flush=True)
+
+
+def ensure_ct_config(found_path: str, version: str, on_miss: str) -> None:
+    """A ct already on PATH gets the config released beside it, else one extracted from its verified tarball."""
+    if ct_config_preset():
+        return
+    for etc in (Path(found_path).resolve().parent / "etc", state_dir() / f"ct-{version}" / "etc"):
+        if all((etc / name).is_file() for name in CT_CONFIG):
+            print(f"ct: config from {etc}", flush=True)
+            export_ct_config(etc)
+            return
+    if on_miss == "fail":
+        warn_no_ct_config("no config beside the baked binary and on_miss is fail")
+        return
+    state_dir().mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=state_dir()) as tmp:
+        try:
+            archive = fetch_verified("ct", RECIPES["ct"], version, Path(tmp))
+        except subprocess.CalledProcessError as exc:
+            warn_no_ct_config(f"downloading the {version} release for its config failed (curl exited {exc.returncode})")
+            return
+        install_ct_config(archive, version)
+
+
+def warn_no_ct_config(reason: str) -> None:
+    """The ct on PATH is still the right one, so a missing config warns instead of failing the job."""
+    print(f"::warning title=ensure-tool::ct: {reason}, so CT_CONFIG_DIR is not set;"
+          " name chart-yaml-schema and lint-conf in ct.yaml", flush=True)
 
 
 def install_pypi(tool: str, version: str) -> None:
@@ -463,6 +565,8 @@ def ensure(tool: str, raw_version: str, on_miss: str) -> int:
     print(f"{tool}: requested {version}, found {found or 'nothing'}{f' at {found_path}' if found_path else ''}")
     if found == version:
         source = "baked"
+        if tool == "ct":
+            ensure_ct_config(found_path, version, on_miss)
     elif on_miss == "fail":
         line = summary_line(tool, version, found, "missing")
         export("GITHUB_STEP_SUMMARY", f"`{line}`")
