@@ -29,19 +29,19 @@ jobs:
 
       # actionlint finds pyflakes and shellcheck on PATH, so they are ensured first. → see docs/actionlint.md
       - name: Ensure pyflakes
-        uses: naviteq/github-actions/.github/actions/ensure-tool@d95f24b0401acd3f83131b63c892a920147a4b4e
+        uses: naviteq/github-actions/.github/actions/ensure-tool@f7a04c7b4d2d738a4de50a1bbc3c75af877eb63b
         with:
           tool: pyflakes
           version: 4.0.3
 
       - name: Ensure shellcheck
-        uses: naviteq/github-actions/.github/actions/ensure-tool@d95f24b0401acd3f83131b63c892a920147a4b4e
+        uses: naviteq/github-actions/.github/actions/ensure-tool@f7a04c7b4d2d738a4de50a1bbc3c75af877eb63b
         with:
           tool: shellcheck
           version: 0.12.0
 
       - name: Ensure actionlint
-        uses: naviteq/github-actions/.github/actions/ensure-tool@d95f24b0401acd3f83131b63c892a920147a4b4e
+        uses: naviteq/github-actions/.github/actions/ensure-tool@f7a04c7b4d2d738a4de50a1bbc3c75af877eb63b
         with:
           tool: actionlint
           # renovate: datasource=github-releases depName=rhysd/actionlint
@@ -79,6 +79,6 @@ jobs:
 
       - name: Validate local actions
         if: ${{ always() }}
-        uses: naviteq/github-actions/.github/actions/action-lint@d95f24b0401acd3f83131b63c892a920147a4b4e
+        uses: naviteq/github-actions/.github/actions/action-lint@f7a04c7b4d2d738a4de50a1bbc3c75af877eb63b
         with:
           actions: .github/actions/*/action.y*ml
