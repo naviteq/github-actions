@@ -209,7 +209,7 @@ concurrency:
 
 jobs:
   plan:
-    uses: naviteq/github-actions/.github/workflows/terragrunt-plan.yaml@b6630786f343b97e4ad2abf60d0a04de9a3f8435
+    uses: naviteq/github-actions/.github/workflows/terragrunt-plan.yaml@ba5bf3a0b3dd43be878b603894f51d209a73ed80
     permissions:
       contents: read
       id-token: write
@@ -289,7 +289,7 @@ jobs:
       - name: Read the apply profiles
         id: config
         if: inputs.config_file != ''
-        uses: naviteq/github-actions/.github/actions/terragrunt-config@b6630786f343b97e4ad2abf60d0a04de9a3f8435
+        uses: naviteq/github-actions/.github/actions/terragrunt-config@ba5bf3a0b3dd43be878b603894f51d209a73ed80
         with:
           config_file: ${{ inputs.config_file }}
           mode: apply
@@ -312,14 +312,14 @@ jobs:
         id: apply-profiles
         if: steps.config.outcome == 'success'
         continue-on-error: true
-        uses: naviteq/github-actions/.github/actions/terragrunt-plan-profiles@b6630786f343b97e4ad2abf60d0a04de9a3f8435
+        uses: naviteq/github-actions/.github/actions/terragrunt-plan-profiles@ba5bf3a0b3dd43be878b603894f51d209a73ed80
         with:
           profiles: ${{ steps.config.outputs.profiles }}
           units: ${{ steps.planned.outputs.units }}
 
       - name: Open the issue that gates the apply
         id: request
-        uses: naviteq/github-actions/.github/actions/terragrunt-apply-gate@b6630786f343b97e4ad2abf60d0a04de9a3f8435
+        uses: naviteq/github-actions/.github/actions/terragrunt-apply-gate@ba5bf3a0b3dd43be878b603894f51d209a73ed80
         with:
           command: request
           action: apply
