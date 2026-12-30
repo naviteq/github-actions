@@ -8,7 +8,7 @@ description: >
 inputs:
   tool:
     description: >
-      Tool to ensure: age, aws, aws-nuke, boilerplate, conftest, ct, gcp-nuke, gitleaks, helm, infracost,
+      Tool to ensure: actionlint, age, aws, aws-nuke, boilerplate, conftest, ct, gcp-nuke, gitleaks, helm, infracost,
       kind, kubeconform, kubectl, oci-cli, pre-commit, promtool, pyflakes, shellcheck, task,
       terraform, terraform-docs, terragrunt, tflint, tfsec, tofu or yq
     required: true
@@ -23,6 +23,12 @@ inputs:
       asserts the runner image contract instead
     required: false
     default: install
+  ct_working_directory:
+    description: >
+      ct only: the directory, relative to the workspace, that later ct steps run from. The action
+      looks for the repo's own ct config there and in its .ct/, as ct does
+    required: false
+    default: ""
 
 outputs:
   source:
@@ -46,6 +52,7 @@ runs:
         TOOL: ${{ inputs.tool }}
         VERSION: ${{ inputs.version }}
         ON_MISS: ${{ inputs.on_miss }}
+        ENSURE_TOOL_CT_WORKING_DIRECTORY: ${{ inputs.ct_working_directory }}
         # Only sent to api.github.com, for recipes verified against GitHub's release asset digest.
         GITHUB_TOKEN: ${{ github.token }}
       run: |
